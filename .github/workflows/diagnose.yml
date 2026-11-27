@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: BSD-3-Clause
+name: diagnose
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: what the host really has
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    steps:
+      - name: The tools
+        shell: bash
+        run: |
+          uname -a
+          echo "--- /bin:"
+          ls -ld /bin || true
+          echo "--- the suspects:"
+          for tool in /bin/true /usr/bin/true /bin/sleep /bin/cat /bin/sh; do
+            if [ -e "$tool" ]; then echo "  present: $tool"; else echo "  MISSING: $tool"; fi
+          done
+          echo "--- the PATH's true:"
+          command -v true || echo "  no true in PATH"
+          echo "--- the PATH's sleep:"
+          command -v sleep || echo "  no sleep in PATH"
