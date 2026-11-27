@@ -152,7 +152,9 @@ class RheaSessionSmokeTest {
         // the cache's face: the re-ask answers the SAME verdict —
         // the POSIX tier's own guard against the freed-memory
         // re-entry, this one its consistency
-        val session = Rhea.start("/bin/true", "0")
+        // (the suite's own "exits at once" idiom, not /bin/true:
+        // macOS keeps true in /usr/bin)
+        val session = Rhea.start("/bin/sleep", "0")
         val first = session.waitFor()
         val second = session.waitFor()
         assertTrue(first === second, "the cache's face broke")

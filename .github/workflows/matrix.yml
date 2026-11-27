@@ -36,11 +36,14 @@ jobs:
             os: macos-latest
             suites: allTests
             compile: compileTestKotlinLinuxX64 compileTestKotlinLinuxArm64 compileTestKotlinMingwX64
-          # the Windows host: the JVM and the Win32 suites, the foreign
-          # targets' compile smoke
+          # the Windows host: the native suite (the JVM tier's own
+          # proofs speak the POSIX shell — /bin/sh, sleep, cat — so
+          # they ride the POSIX hosts; the Windows lane rides the
+          # Win32 tier's own proofs), the foreign targets' compile
+          # smoke
           - name: windows-x64
             os: windows-latest
-            suites: allTests
+            suites: mingwX64Test
             compile: compileTestKotlinLinuxX64 compileTestKotlinLinuxArm64 compileTestKotlinMacosArm64
     steps:
       - name: Check out
