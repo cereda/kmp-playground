@@ -31,9 +31,10 @@ kotlin {
     macosArm64()
     mingwX64()
 
-    // the hierarchy: no posix split here — the blocking wait's
-    // dispatcher is the native middle layer's own (the default pool
-    // on every native, the IO pool on the JVM)
+    // the hierarchy: the native middle layer's dispatcher (the
+    // default pool on every native, the IO pool on the JVM), and the
+    // POSIX tier's own layer — the fork machinery's faces, the await's
+    // own proofs (the tier's tests ride the posix targets)
     applyHierarchyTemplate {
         common {
             group("jvm") {
@@ -44,6 +45,11 @@ kotlin {
                 withLinuxArm64()
                 withMacosArm64()
                 withMingwX64()
+                group("posix") {
+                    withLinuxX64()
+                    withLinuxArm64()
+                    withMacosArm64()
+                }
             }
         }
     }

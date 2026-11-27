@@ -49,6 +49,13 @@ kotlin {
                     withLinuxX64()
                     withLinuxArm64()
                     withMacosArm64()
+                    // the Linux tier's own middle layer: the fence's
+                    // kernel face, the one the ARM shares with the
+                    // x64 (both speak the same syscalls)
+                    group("linux") {
+                        withLinuxX64()
+                        withLinuxArm64()
+                    }
                 }
             }
         }
@@ -64,21 +71,21 @@ kotlin {
 }
 
 tasks {
-    // the POSIX layer's metadata compilation: the K/N platform
-    // libraries never reach the metadata compilations (the KGP's own
-    // limitation — they ride the per-target binary compilations
-    // alone), so the layer's platform.* imports cannot resolve there.
-    // The disable is load-bearing: the coroutines module's metadata
-    // compilations pull this task conservatively (the project
-    // dependency's full metadata graph), and they compile fine
-    // without its output (proven — the expects' common metadata is
-    // all the callers' analysis and compilation need). The layer's
+    // the POSIX and Linux layers' metadata compilations: the K/N
+    // platform libraries never reach the metadata compilations (the
+    // KGP's own limitation — they ride the per-target binary
+    // compilations alone), so the layers' platform.* imports cannot
+    // resolve there. The disable is load-bearing: the coroutines
+    // module's metadata compilations pull these tasks conservatively
+    // (the project dependency's full metadata graph), and they compile
+    // fine without their output (proven — the expects' common metadata
+    // is all the callers' analysis and compilation need). The layers'
     // real face is the per-target binaries; when a KGP ships the
     // platform libs to the metadata compilations, this dies.
     // (configureEach, not named: the KMP registers its compilation
     // tasks after this script's own evaluation.)
     configureEach {
-        if (name == "compilePosixMainKotlinMetadata") {
+        if (name == "compilePosixMainKotlinMetadata" || name == "compileLinuxMainKotlinMetadata") {
             enabled = false
         }
     }
