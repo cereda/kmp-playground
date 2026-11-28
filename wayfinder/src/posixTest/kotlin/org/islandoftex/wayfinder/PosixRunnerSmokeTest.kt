@@ -22,9 +22,13 @@ class PosixRunnerSmokeTest {
 
     @Test
     fun `multi-line output reads to the end`() {
+        // the multi-line word needs no flag: the newlines ride the
+        // word itself, and every echo prints them as they are — the
+        // ancient BSD one included (macOS's echo has no -e, and the
+        // flag would ride the answer as a word of its own)
         val output =
             DefaultProcessRunner.getCommandOutput(
-                listOf("/bin/echo", "-e", "alpha\nbeta\ngamma"),
+                listOf("/bin/echo", "alpha\nbeta\ngamma"),
             )
         assertEquals(listOf("alpha", "beta", "gamma"), output)
     }
