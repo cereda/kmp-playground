@@ -86,6 +86,8 @@ jobs:
           path: |
             rhea/build/test-results/**
             rhea/build/reports/tests/**
+            wayfinder/build/test-results/**
+            wayfinder/build/reports/tests/**
           if-no-files-found: ignore
 
   stress-windows:
@@ -193,6 +195,8 @@ jobs:
           path: |
             rhea/build/test-results/**
             rhea/build/reports/tests/**
+            wayfinder/build/test-results/**
+            wayfinder/build/reports/tests/**
           if-no-files-found: ignore
 
   arm:
