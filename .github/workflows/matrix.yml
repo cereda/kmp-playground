@@ -128,27 +128,48 @@ jobs:
         shell: bash
         run: find rhea/build/bin -type f \( -name 'test.kexe' -o -name 'test.exe' \) | head -5
 
+      # the binary's own place, once and for all: every step rides
+      # the same path
+      - name: The binary's name
+        shell: bash
+        run: |
+          binary=$(find rhea/build/bin -type f \( -name 'test.kexe' -o -name 'test.exe' \) | head -1)
+          echo "BINARY=$binary" >> "$GITHUB_ENV"
+          echo "the binary: $binary"
+
       - name: The whole binary, again and again
         shell: bash
         run: |
-          binary=$(find rhea/build/bin -type f \( -name 'test.kexe' -o -name 'test.exe' \) | head -1)
-          echo "the binary: $binary"
-          for i in $(seq 1 30); do
+          for i in $(seq 1 12); do
             echo "== the whole binary, iteration $i"
-            "$binary" || { echo "the whole binary failed at iteration $i"; exit 1; }
+            "$BINARY" || { echo "the whole binary failed at iteration $i"; exit 1; }
           done
 
-      - name: The session suite, again and again
-        shell: bash
-        run: |
-          binary=$(find rhea/build/bin -type f \( -name 'test.kexe' -o -name 'test.exe' \) | head -1)
-          "$binary" --ktest_gradle_filter='*RheaWindowsSessionTest*' --ktest_repeat=100
-
+      # the flake's own proof: the findstr conversation, hammered
       - name: The one proof, again and again
         shell: bash
         run: |
-          binary=$(find rhea/build/bin -type f \( -name 'test.kexe' -o -name 'test.exe' \) | head -1)
-          "$binary" --ktest_filter='*converses with findstr*' --ktest_repeat=500
+          "$BINARY" --ktest_filter='*converses with findstr*' --ktest_repeat=2000
+
+      # the session suite, without the ladder (the ladder's own
+      # minute would make the suite's hammer unbearably slow)
+      - name: The session suite, again and again
+        shell: bash
+        run: |
+          "$BINARY" --ktest_filter='*RheaWindowsSessionTest*-*ladder*' --ktest_repeat=200
+
+      # the ladder alone: the timeout's own minute, ten times over
+      - name: The ladder, again and again
+        shell: bash
+        run: |
+          "$BINARY" --ktest_filter='*ladder*' --ktest_repeat=10
+
+      # the tiers suite: the run path's own face (the crash's
+      # neighborhood)
+      - name: The tiers suite, again and again
+        shell: bash
+        run: |
+          "$BINARY" --ktest_filter='*RheaWindowsTiersSmokeTest*' --ktest_repeat=15
 
       - name: The lane, again and again
         shell: bash
