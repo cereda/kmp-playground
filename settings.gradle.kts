@@ -11,3 +11,8 @@ rootProject.name = "rhea-build"
 // artifacts org.islandoftex:rhea and org.islandoftex:rhea-coroutines)
 include("rhea")
 include("rhea-coroutines")
+
+// the wrapper: the bed's guest (the artifact
+// org.islandoftex:wayfinder) — it rides the runner's source, so the
+// unpublished rhea's own fixes are the ones under proof
+include("wayfinder")

@@ -240,7 +240,13 @@ if (!project.hasProperty("jobToken")) {
 spotless {
     kotlinGradle {
         // every Gradle script of the build, root and modules alike
-        target("build.gradle.kts", "settings.gradle.kts", "rhea/build.gradle.kts", "rhea-coroutines/build.gradle.kts")
+        target(
+            "build.gradle.kts",
+            "settings.gradle.kts",
+            "rhea/build.gradle.kts",
+            "rhea-coroutines/build.gradle.kts",
+            "wayfinder/build.gradle.kts",
+        )
         licenseHeader(
             "// SPDX-License-Identifier: BSD-3-Clause",
             "(@file:|package |import |plugins |dependencyResolutionManagement |rootProject |include )",
