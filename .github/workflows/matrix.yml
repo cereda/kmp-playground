@@ -124,23 +124,31 @@ jobs:
         shell: bash
         run: ./gradlew linkDebugTestMingwX64 --stacktrace
 
+      - name: The Win32 binary's own place
+        shell: bash
+        run: find rhea/build/bin -type f \( -name 'test.kexe' -o -name 'test.exe' \) | head -5
+
       - name: The whole binary, again and again
         shell: bash
         run: |
+          binary=$(find rhea/build/bin -type f \( -name 'test.kexe' -o -name 'test.exe' \) | head -1)
+          echo "the binary: $binary"
           for i in $(seq 1 30); do
             echo "== the whole binary, iteration $i"
-            ./rhea/build/bin/mingwX64/debugTest/test.kexe || { echo "the whole binary failed at iteration $i"; exit 1; }
+            "$binary" || { echo "the whole binary failed at iteration $i"; exit 1; }
           done
 
       - name: The session suite, again and again
         shell: bash
         run: |
-          ./rhea/build/bin/mingwX64/debugTest/test.kexe --ktest_gradle_filter='*RheaWindowsSessionTest*' --ktest_repeat=100
+          binary=$(find rhea/build/bin -type f \( -name 'test.kexe' -o -name 'test.exe' \) | head -1)
+          "$binary" --ktest_gradle_filter='*RheaWindowsSessionTest*' --ktest_repeat=100
 
       - name: The one proof, again and again
         shell: bash
         run: |
-          ./rhea/build/bin/mingwX64/debugTest/test.kexe --ktest_filter='*converses with findstr*' --ktest_repeat=500
+          binary=$(find rhea/build/bin -type f \( -name 'test.kexe' -o -name 'test.exe' \) | head -1)
+          "$binary" --ktest_filter='*converses with findstr*' --ktest_repeat=500
 
       - name: The lane, again and again
         shell: bash
