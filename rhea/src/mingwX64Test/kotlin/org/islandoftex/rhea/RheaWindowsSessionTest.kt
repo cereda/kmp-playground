@@ -36,6 +36,21 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
 /**
+ * The verdict's own words: the class's name, the exit's number,
+ * the capture's face. The plain class's toString speaks only its
+ * hash — and the failure's message must speak the facts, or the
+ * flake's own story dies with the log.
+ */
+internal fun verdictOf(result: ProcessResult): String =
+    when (result) {
+        is ProcessResult.Completed ->
+            "Completed(exit=${result.exitCode}, out='${result.output}', err='${result.stderr}')"
+
+        is ProcessResult.Destroyed ->
+            "Destroyed(reason=${result.reason}, out='${result.output}')"
+    }
+
+/**
  * The session's faces on the Windows tier: the findstr
  * conversation (the write/EOF/arrival face), the destroyer's
  * vocabulary, the timeout's ladder.
@@ -53,10 +68,13 @@ class RheaWindowsSessionTest {
         session.write("fed by the session\r\n")
         session.endOfInput()
         val result = session.waitFor()
-        println("the findstr conversation's verdict: $result")
-        assertIs<ProcessResult.Completed>(result, "the verdict: $result")
-        assertEquals(0, result.exitCode, "the verdict: $result")
-        assertTrue(result.output.trimEnd().contains("fed"), "the arrival broke: ${result.output}")
+        println("the findstr conversation's verdict: ${verdictOf(result)}")
+        assertIs<ProcessResult.Completed>(result, "the verdict: ${verdictOf(result)}")
+        assertEquals(0, result.exitCode, "the verdict: ${verdictOf(result)}")
+        assertTrue(
+            result.output.trimEnd().contains("fed"),
+            "the arrival broke: ${verdictOf(result)}",
+        )
     }
 
     @Test
@@ -66,9 +84,9 @@ class RheaWindowsSessionTest {
         val session = Rhea.start("cmd.exe", "/c", "ping -n 60 127.0.0.1")
         session.destroy()
         val result = session.waitFor()
-        println("the destroy's verdict: $result")
-        assertIs<ProcessResult.Destroyed>(result, "the verdict: $result")
-        assertEquals(DestroyReason.DESTROYED, result.reason, "the verdict: $result")
+        println("the destroy's verdict: ${verdictOf(result)}")
+        assertIs<ProcessResult.Destroyed>(result, "the verdict: ${verdictOf(result)}")
+        assertEquals(DestroyReason.DESTROYED, result.reason, "the verdict: ${verdictOf(result)}")
     }
 
     @Test
@@ -77,8 +95,8 @@ class RheaWindowsSessionTest {
         // budget stays generous, the ladder still rules first
         val session = Rhea.start("cmd.exe", "/c", "ping -n 60 127.0.0.1", options = RunOptions(timeout = 5.seconds))
         val result = session.waitFor()
-        assertIs<ProcessResult.Destroyed>(result, "the verdict: $result")
-        assertEquals(DestroyReason.TIMEOUT, result.reason, "the verdict: $result")
+        assertIs<ProcessResult.Destroyed>(result, "the verdict: ${verdictOf(result)}")
+        assertEquals(DestroyReason.TIMEOUT, result.reason, "the verdict: ${verdictOf(result)}")
     }
 
     @Test
