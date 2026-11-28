@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: BSD-3-Clause
 package org.islandoftex.rhea
 
+import org.junit.jupiter.api.condition.DisabledOnOs
+import org.junit.jupiter.api.condition.OS
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -11,7 +13,15 @@ import kotlin.test.assertTrue
  * The JVM runner's smoke: real children, the typed verdicts —
  * the attribution, the merge, the stdin's policies, the boundary's
  * failure.
+ *
+ * The proofs ride the host's own shell — the hosts without one
+ * (Windows) stand down, and the portable mirror
+ * ([RheaJvmPortableSmokeTest]) carries the same faces there.
+ * The condition comes with the suite's own JUnit platform (the
+ * `kotlin("test")` line and `useJUnitPlatform()`), so nothing extra
+ * is declared for it.
  */
+@DisabledOnOs(OS.WINDOWS)
 class RheaJvmSmokeTest {
     @Test
     fun `a child runs and its verdict carries the exit code`() {

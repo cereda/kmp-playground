@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+* The JVM suite now runs on Windows: the POSIX shell's proofs stand down there, and a portable mirror carries the same faces — the tier's own child, the same expectations, every host.
+
 ## [0.2.0] - 2026-11-28
 
 ### Added
@@ -15,7 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-* The build rides Gradle 9.9.3 and Spotless 8.12.0.
+* Updated plugins.
+* Gradle updated to 9.9.3.
 
 ### Fixed
 

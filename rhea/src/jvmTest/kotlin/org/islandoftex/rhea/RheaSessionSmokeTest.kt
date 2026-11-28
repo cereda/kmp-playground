@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: BSD-3-Clause
 package org.islandoftex.rhea
 
+import org.junit.jupiter.api.condition.DisabledOnOs
+import org.junit.jupiter.api.condition.OS
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -16,7 +18,12 @@ private const val PIPE_BREAK_PACE_MS = 1000L
  * The session's faces on the JVM: the conversation in order, the
  * destroyer's vocabulary, the timeout's ladder, the stdin's own
  * law (always a pipe).
+ *
+ * The proofs ride the host's own shell — the hosts without one
+ * (Windows) stand down, and the portable mirror
+ * ([RheaSessionPortableSmokeTest]) carries the same faces there.
  */
+@DisabledOnOs(OS.WINDOWS)
 class RheaSessionSmokeTest {
     @Test
     fun `the session converses in order`() {
@@ -166,7 +173,12 @@ class RheaSessionSmokeTest {
  * the spoken end's once-ness, the destroyer's patience on an
  * exited child, the console face's conversation, the ruling's
  * vocabulary.
+ *
+ * The proofs ride the host's own shell — the hosts without one
+ * (Windows) stand down, and the portable mirror
+ * ([RheaSessionPortableEdgesTest]) carries the same faces there.
  */
+@DisabledOnOs(OS.WINDOWS)
 class RheaSessionEdgesTest {
     @Test
     fun `a blank executable is the caller's failure`() {

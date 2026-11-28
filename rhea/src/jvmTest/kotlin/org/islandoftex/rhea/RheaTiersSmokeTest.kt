@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: BSD-3-Clause
 package org.islandoftex.rhea
 
+import org.junit.jupiter.api.condition.DisabledOnOs
+import org.junit.jupiter.api.condition.OS
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -14,7 +16,12 @@ import kotlin.time.Duration.Companion.milliseconds
  * The tiers' smoke: the working directory, the environment, the
  * sink's attributions, the pumped stdin, and the timeout's
  * destroy escalation — the faces the consumers asked for.
+ *
+ * The proofs ride the host's own shell — the hosts without one
+ * (Windows) stand down, and the portable mirror
+ * ([RheaTiersPortableSmokeTest]) carries the same faces there.
  */
+@DisabledOnOs(OS.WINDOWS)
 class RheaTiersSmokeTest {
     @Test
     fun `the working directory is the child's pwd`() {
