@@ -16,3 +16,8 @@ include("rhea-coroutines")
 // org.islandoftex:wayfinder) — it rides the runner's source, so the
 // unpublished rhea's own fixes are the ones under proof
 include("wayfinder")
+
+// the directories: the bed's guest (the artifact
+// org.islandoftex:homeport) — the platform's own faces, proven on
+// every lane
+include("homeport")

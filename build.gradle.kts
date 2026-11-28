@@ -246,6 +246,7 @@ spotless {
             "rhea/build.gradle.kts",
             "rhea-coroutines/build.gradle.kts",
             "wayfinder/build.gradle.kts",
+            "homeport/build.gradle.kts",
         )
         licenseHeader(
             "// SPDX-License-Identifier: BSD-3-Clause",

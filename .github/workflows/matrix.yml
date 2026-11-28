@@ -88,6 +88,8 @@ jobs:
             rhea/build/reports/tests/**
             wayfinder/build/test-results/**
             wayfinder/build/reports/tests/**
+            homeport/build/test-results/**
+            homeport/build/reports/tests/**
           if-no-files-found: ignore
 
   stress-windows:
@@ -197,6 +199,8 @@ jobs:
             rhea/build/reports/tests/**
             wayfinder/build/test-results/**
             wayfinder/build/reports/tests/**
+            homeport/build/test-results/**
+            homeport/build/reports/tests/**
           if-no-files-found: ignore
 
   arm:
@@ -238,6 +242,7 @@ jobs:
           sysroot=$(echo ~/.konan/dependencies/aarch64-unknown-linux-gnu-gcc-*/aarch64-unknown-linux-gnu/sysroot)
           "$qemu" -L "$sysroot" ./rhea/build/bin/linuxArm64/debugTest/test.kexe
           "$qemu" -L "$sysroot" ./rhea-coroutines/build/bin/linuxArm64/debugTest/test.kexe
+          "$qemu" -L "$sysroot" ./homeport/build/bin/linuxArm64/debugTest/test.kexe
 
   gate:
     name: the house gate
