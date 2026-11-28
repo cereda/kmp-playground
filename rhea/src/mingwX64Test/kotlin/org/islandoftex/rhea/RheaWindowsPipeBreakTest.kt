@@ -24,7 +24,7 @@ class RheaWindowsPipeBreakTest {
         assertFailsWith<ProcessException> { session.write("into the void\n") }
         session.destroy()
         val result = session.waitFor()
-        assertIs<ProcessResult.Completed>(result)
-        assertEquals(0, result.exitCode)
+        assertIs<ProcessResult.Completed>(result, "the verdict: $result")
+        assertEquals(0, result.exitCode, "the verdict: $result")
     }
 }

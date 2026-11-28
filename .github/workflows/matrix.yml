@@ -75,6 +75,91 @@ jobs:
         shell: bash
         run: ./gradlew ${{ matrix.compile }} --stacktrace
 
+      # the reports ride the failure: the native suite's own message
+      # and its frames live in the XML, and the Gradle task's
+      # rendering drops both
+      - name: The reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reports-${{ matrix.name }}
+          path: |
+            rhea/build/test-results/**
+            rhea/build/reports/tests/**
+          if-no-files-found: ignore
+
+  stress-windows:
+    name: windows-x64 (stress)
+    runs-on: windows-latest
+    needs: [test]
+    # the stress rides on demand (the workflow's own dispatch) or
+    # when the matrix's Windows lane failed: the flake's pace needs
+    # the repetition, and the matrix itself stays a clean gate
+    if: ${{ always() && (github.event_name == 'workflow_dispatch' || needs.test.result == 'failure') }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Cache the Kotlin/Native toolchain
+        uses: actions/cache@v6
+        with:
+          path: ~/.konan
+          key: konan-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: |
+            konan-${{ runner.os }}-${{ runner.arch }}-
+
+      # the binary rides alone: the Gradle task's rendering loses the
+      # native failure's message and its frames, and the runner's own
+      # logger speaks both
+      - name: Link the Win32 suite
+        shell: bash
+        run: ./gradlew linkDebugTestMingwX64 --stacktrace
+
+      - name: The whole binary, again and again
+        shell: bash
+        run: |
+          for i in $(seq 1 30); do
+            echo "== the whole binary, iteration $i"
+            ./rhea/build/bin/mingwX64/debugTest/test.kexe || { echo "the whole binary failed at iteration $i"; exit 1; }
+          done
+
+      - name: The session suite, again and again
+        shell: bash
+        run: |
+          ./rhea/build/bin/mingwX64/debugTest/test.kexe --ktest_gradle_filter='*RheaWindowsSessionTest*' --ktest_repeat=100
+
+      - name: The one proof, again and again
+        shell: bash
+        run: |
+          ./rhea/build/bin/mingwX64/debugTest/test.kexe --ktest_filter='*converses with findstr*' --ktest_repeat=500
+
+      - name: The lane, again and again
+        shell: bash
+        run: |
+          for i in $(seq 1 10); do
+            echo "== the lane, iteration $i"
+            ./gradlew :rhea:mingwX64Test --rerun --stacktrace || { echo "the lane failed at iteration $i"; exit 1; }
+          done
+
+      - name: The reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reports-windows-stress
+          path: |
+            rhea/build/test-results/**
+            rhea/build/reports/tests/**
+          if-no-files-found: ignore
+
   arm:
     name: linux-arm64 (emulated)
     runs-on: ubuntu-latest

@@ -54,7 +54,7 @@ class RheaWindowsSessionTest {
         session.endOfInput()
         val result = session.waitFor()
         println("the findstr conversation's verdict: $result")
-        assertIs<ProcessResult.Completed>(result)
+        assertIs<ProcessResult.Completed>(result, "the verdict: $result")
         assertEquals(0, result.exitCode, "the verdict: $result")
         assertTrue(result.output.trimEnd().contains("fed"), "the arrival broke: ${result.output}")
     }
@@ -67,8 +67,8 @@ class RheaWindowsSessionTest {
         session.destroy()
         val result = session.waitFor()
         println("the destroy's verdict: $result")
-        assertIs<ProcessResult.Destroyed>(result)
-        assertEquals(DestroyReason.DESTROYED, result.reason)
+        assertIs<ProcessResult.Destroyed>(result, "the verdict: $result")
+        assertEquals(DestroyReason.DESTROYED, result.reason, "the verdict: $result")
     }
 
     @Test
@@ -77,8 +77,8 @@ class RheaWindowsSessionTest {
         // budget stays generous, the ladder still rules first
         val session = Rhea.start("cmd.exe", "/c", "ping -n 60 127.0.0.1", options = RunOptions(timeout = 5.seconds))
         val result = session.waitFor()
-        assertIs<ProcessResult.Destroyed>(result)
-        assertEquals(DestroyReason.TIMEOUT, result.reason)
+        assertIs<ProcessResult.Destroyed>(result, "the verdict: $result")
+        assertEquals(DestroyReason.TIMEOUT, result.reason, "the verdict: $result")
     }
 
     @Test

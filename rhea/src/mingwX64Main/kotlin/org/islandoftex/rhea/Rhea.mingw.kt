@@ -585,7 +585,11 @@ private fun createPipes(
             outWrite,
             errRead,
             errWrite,
-            stdinRead.value to stdinWrite.value,
+            // the stdin's pair rides only when the pump owns it:
+            // the un-pumped case's pipe was never built, and a
+            // stale number's close would take an unrelated handle
+            // with it
+            if (pumpsStdin) stdinRead.value to stdinWrite.value else null,
             merged,
         )
     }
