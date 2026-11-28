@@ -41,7 +41,7 @@ test:linux:jdk21:
   script:
     # the JVM suite, the host-native suite and the coverage gate in one
     # job; the warnings are errors. allTests is safe in the minimal
-    # image: the targets are the JVM and the three natives
+    # image: the targets are the JVM and the four natives
     - export KONAN_USER_HOME="$CI_PROJECT_DIR/.konan"
     - ./gradlew allTests koverVerify -PwarningsAsErrors=true
   artifacts:
@@ -67,7 +67,7 @@ targets:
   # matching hosts
   script:
     - export KONAN_USER_HOME="$CI_PROJECT_DIR/.konan"
-    - ./gradlew compileTestKotlinMacosArm64 compileTestKotlinMingwX64
+    - ./gradlew compileTestKotlinLinuxArm64 compileTestKotlinMacosArm64 compileTestKotlinMingwX64
   cache:
     key: "$CI_COMMIT_REF_NAME"
     policy: pull-push

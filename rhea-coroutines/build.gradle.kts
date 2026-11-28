@@ -23,7 +23,7 @@ description =
 // own: the targets, the hierarchy, the dependencies
 
 kotlin {
-    // the same four targets as the runner itself: the await faces
+    // the same five targets as the runner itself: the await faces
     // work everywhere rhea works
     jvm()
     linuxX64()

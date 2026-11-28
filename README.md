@@ -1,6 +1,6 @@
 # Rhea
 
-_The Island's process runner: one port, four platforms, typed verdicts._
+_The Island's process runner: one port, five platforms, typed verdicts._
 
 ## Highlights
 
@@ -20,8 +20,8 @@ _The Island's process runner: one port, four platforms, typed verdicts._
 - **A console mode.** Capture mode `NONE` is for interactive tools: no
   pipes at all, the child writes straight to your console, and the user
   types straight into the child.
-- **Kotlin Multiplatform.** `jvm`, `linuxX64`, `macosArm64`, `mingwX64`.
-  One API, no platform cages.
+- **Kotlin Multiplatform.** `jvm`, `linuxX64`, `linuxArm64`,
+  `macosArm64`, `mingwX64`. One API, no platform cages.
 - **Dependency-free core.** The runner pulls no coroutines (the
   suspending face is its own opt-in module), no logger facades, nothing.
   Your logger adapts in one lambda.
@@ -35,11 +35,11 @@ string splitting all die at the boundary. The library is two artifacts:
 the runner (`org.islandoftex:rhea`) and its optional coroutines face
 (`org.islandoftex:rhea-coroutines`), versions in lockstep.
 
-| Target                   | Machinery                                                                                      | Tests run           |
-|--------------------------|------------------------------------------------------------------------------------------------|---------------------|
-| `jvm`                    | the JVM's `ProcessBuilder`                                                                     | wherever a JVM runs |
-| `linuxX64`, `macosArm64` | POSIX `fork` + `execvp`, pipes drained by concurrent threads, the wait status factored by hand | on a matching host  |
-| `mingwX64`               | Win32 `CreateProcessW`, anonymous pipes, the Microsoft quoting rules                           | on Windows          |
+| Target                                 | Machinery                                                                                      | Tests run           |
+|----------------------------------------|------------------------------------------------------------------------------------------------|---------------------|
+| `jvm`                                  | the JVM's `ProcessBuilder`                                                                     | wherever a JVM runs |
+| `linuxX64`, `linuxArm64`, `macosArm64` | POSIX `fork` + `execvp`, pipes drained by concurrent threads, the wait status factored by hand | on a matching host  |
+| `mingwX64`                             | Win32 `CreateProcessW`, anonymous pipes, the Microsoft quoting rules                           | on Windows          |
 
 ## Installation
 
@@ -529,7 +529,7 @@ val result =
 
 Every change rides one gate:
 `./gradlew allTests spotlessCheck detekt koverVerify changelogCheck
-dokkaGenerateHtml -PwarningsAsErrors=true`. That is all four targets'
+dokkaGenerateHtml -PwarningsAsErrors=true`. That is all five targets'
 tests, the formatting, static analysis with zero issues tolerated, the
 coverage floors, the changelog's consistency, and a dokka pass that
 refuses undocumented public declarations, all with warnings treated as
@@ -550,15 +550,19 @@ build.
 |---|---|---|---|
 | `commonTest` | every target | 4 | the caller's own failures (the blank executable), the await pair's blank faces |
 | `jvmTest` | any JVM host | 46 | the `ProcessBuilder` tier, the session's edge cases, and the await pair: the conversation, the verdict's cache, the timeout's ladder, the cancellation's plug-pull |
-| `posixTest` | `linuxX64` and `macosArm64` | 34 | the fork tier: the conversation, the timeout ladder, the orphan fence, the broken pipe, the await faces |
+| `posixTest` | `linuxX64`, `linuxArm64` and `macosArm64` | 34 | the fork tier: the conversation, the timeout ladder, the orphan fence, the broken pipe, the await faces |
 | `mingwX64Test` | `mingwX64` | 30 | the Win32 tier: quoting, the environment block, the job fence, the handle ledger, the await faces |
-| `linuxX64Test` | `linuxX64` | 2 | the `PR_SET_PDEATHSIG` fence for real, and the fd ledger: a captured run leaves no file descriptor behind |
+| `linuxTest` | `linuxX64` and `linuxArm64` | 2 | the `PR_SET_PDEATHSIG` fence for real, and the fd ledger: a captured run leaves no file descriptor behind |
 
 The counts span both modules: the runner's own suites and the
-coroutines face's await proofs. Four CI lanes (JVM, Linux, macOS,
-Windows) run the matrix on every push of the proof mirror. Native
-suites run on the hosts that can execute them; the other targets
-compile as part of the build.
+coroutines face's await proofs. Five CI lanes run the matrix on every
+push of the proof mirror: Linux x64 (the JVM and the Linux suites, the
+coverage gate), Linux ARM64 (the JVM suite, on the real hardware),
+macOS ARM64, Windows x64 (the Win32 tier) and Linux ARM64 under the
+emulator the Kotlin/Native toolchain brings (the Kotlin compiler has no
+aarch64 host, so the ARM's native suites are cross-compiled and run
+there). Native suites run on the hosts that can execute them; the other
+targets compile as part of the build.
 
 ## License
 
