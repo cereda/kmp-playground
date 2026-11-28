@@ -550,8 +550,8 @@ build.
 |---|---|---|---|
 | `commonTest` | every target | 4 | the caller's own failures (the blank executable), the await pair's blank faces |
 | `jvmTest` | any JVM host | 92 | the `ProcessBuilder` tier, the session's edge cases, and the await pair: the conversation, the verdict's cache, the timeout's ladder, the cancellation's plug-pull — carried twice, by the host's own shell and by the tier's own child |
-| `posixTest` | `linuxX64`, `linuxArm64` and `macosArm64` | 34 | the fork tier: the conversation, the timeout ladder, the orphan fence, the broken pipe, the await faces |
-| `mingwX64Test` | `mingwX64` | 30 | the Win32 tier: quoting, the environment block, the job fence, the handle ledger, the await faces |
+| `posixTest` | `linuxX64`, `linuxArm64` and `macosArm64` | 37 | the fork tier: the conversation, the timeout ladder, the orphan fence, the broken pipe, the await faces |
+| `mingwX64Test` | `mingwX64` | 33 | the Win32 tier: quoting, the environment block, the job fence, the handle ledger, the await faces |
 | `linuxTest` | `linuxX64` and `linuxArm64` | 2 | the `PR_SET_PDEATHSIG` fence for real, and the fd ledger: a captured run leaves no file descriptor behind |
 
 The counts span both modules: the runner's own suites and the
