@@ -32,8 +32,11 @@ import platform.windows.CreateProcessW
 import platform.windows.CreateThread
 import platform.windows.DWORD
 import platform.windows.DWORDVar
+import platform.windows.DUPLICATE_SAME_ACCESS
+import platform.windows.DuplicateHandle
 import platform.windows.FALSE
 import platform.windows.FreeEnvironmentStringsW
+import platform.windows.GetCurrentProcess
 import platform.windows.GetEnvironmentStringsW
 import platform.windows.GetExitCodeProcess
 import platform.windows.GetLastError
@@ -931,23 +934,67 @@ internal actual fun startSession(
 /**
  * The conversation's watchdog's packed state: the sleep's budget
  * (0: the destroyer's own face), the shared ruling's int, the
- * code this watchdog rules with.
+ * code this watchdog rules with, and the handle's ownership (the
+ * copy's close is the watchdog's own; the driver's hand never
+ * rides it).
  */
 private class SessionWatchdogState(
     val hProcess: HANDLE?,
+    val ownsHandle: Boolean,
     val ms: Long,
     val ruling: kotlin.concurrent.AtomicInt,
     val reasonCode: Int,
 )
 
 /**
+ * The handle's own copy: the same object, a handle of its own. The
+ * driver's close never reaches the copy, and the copy's close never
+ * reaches the driver's hand — the recycled handle's face (a stale
+ * number's probe reads an unrelated object, and a stale number's
+ * kill takes an innocent process with it) stays away.
+ */
+private fun duplicateProcessHandle(handle: HANDLE?): HANDLE? =
+    memScoped {
+        if (handle == null) {
+            null
+        } else {
+            val copy = alloc<HANDLEVar>()
+            val ok =
+                DuplicateHandle(
+                    GetCurrentProcess(),
+                    handle,
+                    GetCurrentProcess(),
+                    copy.ptr,
+                    0u,
+                    FALSE,
+                    DUPLICATE_SAME_ACCESS.convert<DWORD>(),
+                )
+            if (ok == FALSE) null else copy.value
+        }
+    }
+
+/**
  * The conversation's watchdog's spawn: the fire-and-forget thread
  * (the handle's immediate close never terminates the thread — the
- * state rides the stable ref).
+ * state rides the stable ref). The watchdog gets its OWN copy of
+ * the process handle: the driver's hand closes its own copy when
+ * the child is done, and the watchdog's patience outlives that
+ * close. The copy's failure falls back to the driver's own handle
+ * (the watchdog never closes it then — the double close's face
+ * would take an unrelated handle with it).
  */
-private fun spawnSessionWatchdog(state: SessionWatchdogState): Unit =
+private fun spawnSessionWatchdog(
+    hProcess: HANDLE?,
+    ms: Long,
+    ruling: kotlin.concurrent.AtomicInt,
+    reasonCode: Int,
+): Unit =
     memScoped {
-        val ref = StableRef.create(state)
+        val copy = duplicateProcessHandle(hProcess)
+        val ref =
+            StableRef.create(
+                SessionWatchdogState(copy ?: hProcess, copy != null, ms, ruling, reasonCode),
+            )
         val thread =
             CreateThread(null, 0u, staticCFunction(::staticSessionWatchdogRoutine), ref.asCPointer(), 0u, null)
         if (thread != null && thread != INVALID_HANDLE_VALUE) {
@@ -969,6 +1016,13 @@ private fun staticSessionWatchdogRoutine(arg: kotlinx.cinterop.CPointer<*>?): DW
     if (WaitForSingleObject(state.hProcess, 0u) == WAIT_TIMEOUT.convert<DWORD>()) {
         state.ruling.compareAndSet(RULED_NONE, state.reasonCode)
         TerminateProcess(state.hProcess, 1u)
+    }
+    // the watchdog's own copy closes: the driver's hand never owned
+    // it, and the copy's death keeps the process's own object alive
+    // until the watchdog is done with it (the borrowed handle's
+    // close belongs to the driver's own hand)
+    if (state.ownsHandle) {
+        CloseHandle(state.hProcess)
     }
     ref.dispose()
     return 0u
@@ -1006,10 +1060,30 @@ private class MingwSessionDriver(
         val pipes = createPipes(forced, merged, raw)
 
         // the orphan fence's job: the child's life rides the
-        // parent's (the handle's close speaks the kill)
-        orphanJob = if (options.killOnParentDeath) createOrphanJob() else null
+        // parent's (the handle's close speaks the kill). The job's
+        // own failure closes the pipes with it — the boundary's
+        // failure face still owes the table's hygiene
+        val job =
+            try {
+                if (options.killOnParentDeath) createOrphanJob() else null
+            } catch (failure: ProcessException) {
+                closePipeHandles(pipes)
+                throw failure
+            }
+        orphanJob = job
 
-        val process = spawnChild(executable, args, forced, pipes, orphanJob)
+        // the spawn's failure leaks the handles unless closed — the
+        // boundary's failure face still owes the table's hygiene
+        // (the run's own face closes its pipes; the session's face
+        // had no such care, and the ledger's proof rides the leak)
+        val process =
+            try {
+                spawnChild(executable, args, forced, pipes, job)
+            } catch (failure: ProcessException) {
+                job?.let { CloseHandle(it) }
+                closePipeHandles(pipes)
+                throw failure
+            }
         hProcess = process.hProcess
         hThread = process.hThread
         pid = process.dwProcessId.toLong()
@@ -1069,7 +1143,7 @@ private class MingwSessionDriver(
         // the timeout's watchdog: the same detached face the
         // destroyer rides, the vocabulary TIMEOUT
         options.timeout?.let {
-            spawnSessionWatchdog(SessionWatchdogState(hProcess, it.inWholeMilliseconds, ruling, RULED_TIMEOUT))
+            spawnSessionWatchdog(hProcess, it.inWholeMilliseconds, ruling, RULED_TIMEOUT)
         }
     }
 
@@ -1114,11 +1188,19 @@ private class MingwSessionDriver(
     }
 
     override fun destroy() {
-        // the destroyer's own watchdog (ms=0): the probe rules only
-        // a still-alive child; the already-exited child answers
-        // nothing (every call spawns its patience — idempotent by
-        // the ruling's own CAS)
-        spawnSessionWatchdog(SessionWatchdogState(hProcess, 0, ruling, RULED_DESTROYED))
+        // the destroyer's own probe (the caller's own hand): the
+        // still-alive child takes the ruling + the kill; the
+        // already-exited child answers nothing (the child's own exit
+        // speaks, not the boundary's hand). The kill rides HERE, not
+        // a detached thread: the thread's patience would race the
+        // waitFor's close, and a stale handle's kill takes an
+        // innocent process with it — the POSIX tier's own face (the
+        // inline ladder, the caller's hand)
+        if (WaitForSingleObject(hProcess, 0u) == WAIT_TIMEOUT.convert<DWORD>()) {
+            if (ruling.compareAndSet(RULED_NONE, RULED_DESTROYED)) {
+                TerminateProcess(hProcess, 1u)
+            }
+        }
     }
 
     private var verdict: ProcessResult? = null
