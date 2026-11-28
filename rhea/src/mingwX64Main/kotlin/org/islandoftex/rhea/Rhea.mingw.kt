@@ -85,22 +85,6 @@ private object WinConstants {
 }
 
 /**
- * The tier's own marker: the diagnostics' voice (the stderr's own
- * handle — unbuffered, so the crash's own story survives the
- * crash).
- */
-private fun mark(text: String) {
-    val line = "[rhea] $text\n"
-    memScoped {
-        val handle = GetStdHandle(STD_ERROR_HANDLE)
-        val written = alloc<DWORDVar>()
-        line.encodeToByteArray().usePinned { pinned ->
-            WriteFile(handle, pinned.addressOf(0), line.length.convert<DWORD>(), written.ptr, null)
-        }
-    }
-}
-
-/**
  * The pipes' four faces: the reads' (the parent's drains) and the
  * writes' (the child's streams, the pump's feed); the stdin's
  * pair rides along when the run pumps it.
@@ -283,25 +267,18 @@ internal actual fun execute(
         // the wait's budget: the expiry speaks TerminateProcess (the
         // Windows' kill's only face)
         val timedOut = waitForChild(child.hProcess, options.timeout)
-        mark("run: the wait spoke (timedOut=$timedOut)")
 
         // the join's answer: the threads' handles wait, then close
         joinDrains(threads)
-        mark("run: the drains joined")
 
-        mark("run: the code var is coming (the handle is ${child.hProcess})")
         val exitCode = alloc<DWORDVar>()
-        mark("run: the code var is allocated")
         GetExitCodeProcess(child.hProcess, exitCode.ptr)
-        mark("run: the exit code is ${exitCode.value}")
         CloseHandle(child.hProcess)
         CloseHandle(child.hThread)
-        mark("run: the child's handles are closed")
 
         // the job's hygiene: the child's done (killed or exited) —
         // the fence's handle has nothing left to guard
         job?.let { CloseHandle(it) }
-        mark("run: the job is closed")
 
         // the verdict: the helper speaks the faces — the watchdog's
         // kill as Destroyed, the exit's decode otherwise
@@ -312,7 +289,6 @@ internal actual fun execute(
                 reason = if (timedOut) DestroyReason.TIMEOUT else null,
                 attributed = !merged && !raw,
             )
-        mark("run: the verdict is $answer")
         return answer
     }
 
@@ -794,14 +770,10 @@ private fun spawnPump(
 private fun staticDrainRoutine(arg: kotlinx.cinterop.CPointer<*>?): DWORD {
     val ref = arg!!.asStableRef<DrainState>()
     val state = ref.get()
-    mark("drain: the read begins")
     drainFd(state.read, state.face.byteSink, state.face.stream) { line -> state.face.append(line) }
-    mark("drain: the read is done")
     CloseHandle(state.read)
-    mark("drain: the handle is closed")
     state.finished.addAndGet(1)
     ref.dispose()
-    mark("drain: the ref is disposed")
     return 0u
 }
 
@@ -1062,7 +1034,6 @@ private fun staticSessionWatchdogRoutine(arg: kotlinx.cinterop.CPointer<*>?): DW
     val ref = arg!!.asStableRef<SessionWatchdogState>()
     val state = ref.get()
     Sleep(state.ms.convert<DWORD>())
-    mark("watchdog: the patience is over")
     // the probe's verdict: still running → the ruling + the
     // TerminateProcess (the Windows' kill's only face); already
     // gone → its own exit speaks, not the boundary's hand. The
@@ -1073,9 +1044,6 @@ private fun staticSessionWatchdogRoutine(arg: kotlinx.cinterop.CPointer<*>?): DW
     if (WaitForSingleObject(state.hProcess, 0u) == WAIT_TIMEOUT.convert<DWORD>()) {
         state.ruling.compareAndSet(RULED_NONE, state.reasonCode)
         TerminateProcess(state.hProcess, 1u)
-        mark("watchdog: the kill spoke")
-    } else {
-        mark("watchdog: the child had gone")
     }
     // the watchdog's own copy closes: the driver's hand never owned
     // it, and the copy's death keeps the process's own object alive
@@ -1256,14 +1224,10 @@ private class MingwSessionDriver(
         // waitFor's close, and a stale handle's kill takes an
         // innocent process with it — the POSIX tier's own face (the
         // inline ladder, the caller's hand)
-        mark("destroy: the probe begins")
         if (WaitForSingleObject(hProcess, 0u) == WAIT_TIMEOUT.convert<DWORD>()) {
             if (ruling.compareAndSet(RULED_NONE, RULED_DESTROYED)) {
                 TerminateProcess(hProcess, 1u)
-                mark("destroy: the kill spoke")
             }
-        } else {
-            mark("destroy: the child had gone")
         }
     }
 
@@ -1291,36 +1255,29 @@ private class MingwSessionDriver(
                     WaitForSingleObject(thread, INFINITE)
                     CloseHandle(thread)
                 }
-                mark("session: the out drain joined")
                 errDrain?.let { thread ->
                     WaitForSingleObject(thread, INFINITE)
                     CloseHandle(thread)
                 }
-                mark("session: the err drain joined")
 
                 // the child's own wait: the watchdogs' kills have spoken or
                 // the child's own exit speaks
                 WaitForSingleObject(hProcess, INFINITE)
-                mark("session: the child is waited")
                 val exitCode =
                     memScoped {
                         val code = alloc<DWORDVar>()
                         GetExitCodeProcess(hProcess, code.ptr)
                         code.value.toInt()
                     }
-                mark("session: the exit code is $exitCode")
                 CloseHandle(hProcess)
                 CloseHandle(hThread)
-                mark("session: the child's handles are closed")
 
                 // the job's hygiene: the child's done (killed or exited) —
                 // the fence's handle has nothing left to guard
                 CloseHandle(orphanJob)
-                mark("session: the job is closed")
                 val answer = verdictFor(views, exitCode, reasonOf(ruling.value), attributed = !merged && !raw)
                 verdict = answer
                 building.value = WinConstants.WAIT_BUILT
-                mark("session: the verdict is $answer")
                 answer
             } else {
                 // the second hand's patience: the built face's
