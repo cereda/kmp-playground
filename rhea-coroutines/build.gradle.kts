@@ -70,5 +70,13 @@ kotlin {
                 implementation(libs.kotlinx.coroutines)
             }
         }
+        jvmTest {
+            // the family's own fixture: the runner's JVM suite's
+            // child, the vehicle the await face's portable proofs
+            // ride — the same directory the runner's own suite
+            // compiles, so the family has one child, not one per
+            // module
+            kotlin.srcDir(rootProject.file("rhea/src/jvmTestFixtures/kotlin"))
+        }
     }
 }

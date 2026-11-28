@@ -240,11 +240,15 @@ private fun consoleCapture(process: Process): Captures {
 
 /**
  * The platform's null device: the immediate-end-of-stream stdin.
+ * The Windows' own face wears its full name ("Windows 10", "Windows
+ * Server 2022"), so the sniff takes the name's own beginning — the
+ * exact spelling never was the Windows' answer.
  */
 private fun nullDevice(): String =
-    when (System.getProperty("os.name").lowercase()) {
-        "windows" -> "NUL"
-        else -> "/dev/null"
+    if (System.getProperty("os.name").lowercase().startsWith("windows")) {
+        "NUL"
+    } else {
+        "/dev/null"
     }
 
 /**

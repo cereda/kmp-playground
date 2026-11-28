@@ -67,6 +67,13 @@ kotlin {
                 implementation(kotlin("test"))
             }
         }
+        jvmTest {
+            // the family's own fixture: the JVM suite's child, the
+            // vehicle the portable proofs ride — the coroutines
+            // face's suite compiles the same directory, so the
+            // family has one child, not one per module
+            kotlin.srcDir("src/jvmTestFixtures/kotlin")
+        }
     }
 }
 

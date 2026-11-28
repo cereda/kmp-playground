@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: BSD-3-Clause
 package org.islandoftex.rhea
 
+import org.junit.jupiter.api.condition.DisabledOnOs
+import org.junit.jupiter.api.condition.OS
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -17,7 +19,12 @@ private const val AWAIT_PACE_MS = 100L
 /**
  * The await pair's faces on the JVM: the run's verdict, the
  * session's conversation, the cancellation's own plug-pull.
+ *
+ * The proofs ride the host's own shell — the hosts without one
+ * (Windows) stand down, and the portable mirror
+ * ([CoroutinesAwaitPortableTest]) carries the same faces there.
  */
+@DisabledOnOs(OS.WINDOWS)
 class CoroutinesAwaitTest {
     @Test
     fun `the run's await answers the verdict`() =
