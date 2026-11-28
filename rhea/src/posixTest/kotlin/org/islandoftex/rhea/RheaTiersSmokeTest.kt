@@ -18,6 +18,10 @@ import kotlin.time.Duration.Companion.milliseconds
 // Linux's and macOS's limits)
 private const val PATH_BUFFER = 4096
 
+// the child's own number: the exit code's face (42 is the number's
+// own — the zero would be the dead arena's answer)
+private const val CHILD_EXIT_CODE = 42
+
 /**
  * The path's canon: `realpath`'s answer — the child's `getcwd`
  * speaks physical paths, and the macOS `/tmp` → `/private/tmp`
@@ -131,5 +135,15 @@ class RheaTiersSmokeTest {
             )
         assertIs<ProcessResult.Destroyed>(result)
         assertTrue(result.output.contains("the story"))
+    }
+
+    @Test
+    fun `the exit code speaks the child's own number`() {
+        // the exit code's own face: the child's number rides the
+        // verdict (the Windows tier's mirror: the handle read from
+        // a dead arena speaks zero)
+        val result = Rhea.run("/bin/sh", args = listOf("-c", "exit $CHILD_EXIT_CODE"))
+        assertIs<ProcessResult.Completed>(result)
+        assertEquals(CHILD_EXIT_CODE, result.exitCode)
     }
 }

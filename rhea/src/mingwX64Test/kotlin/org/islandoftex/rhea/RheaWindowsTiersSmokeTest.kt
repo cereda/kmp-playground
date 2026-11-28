@@ -25,6 +25,11 @@ class RheaWindowsTiersSmokeTest {
     @Suppress("MagicNumber")
     private val sleepCount = 30
 
+    // the child's own number: the exit code's face (42 is the
+    // number's own — the zero would be the dead arena's answer)
+    @Suppress("MagicNumber")
+    private val childExit = 42
+
     private fun sleeper(count: Int) = listOf("ping", loopback, pingCount, "$count")
 
     @Test
@@ -128,6 +133,19 @@ class RheaWindowsTiersSmokeTest {
         assertIs<ProcessResult.Completed>(result)
         assertEquals(0, result.exitCode)
         assertTrue(result.output.contains("three"))
+    }
+
+    @Test
+    fun `the exit code speaks the child's own number`() {
+        // the exit code's own face: the child's number rides the
+        // verdict. The read of the child's handle happens long
+        // after the spawn's arena died (the arena's pages go away
+        // with the scope) — a handle read from the dead arena is a
+        // garbage number, and the code would speak zero (or the
+        // binary would fault on the freed page)
+        val result = Rhea.run("cmd.exe", "/c", "exit $childExit")
+        assertIs<ProcessResult.Completed>(result)
+        assertEquals(childExit, result.exitCode)
     }
 
     @Test

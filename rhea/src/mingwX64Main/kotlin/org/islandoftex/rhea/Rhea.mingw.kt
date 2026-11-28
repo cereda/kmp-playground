@@ -249,7 +249,7 @@ internal actual fun execute(
             }
 
         // the spawn's phase: the child's process, the stdio's faces
-        val process =
+        val child =
             try {
                 spawnChild(executable, args, options, pipes, job)
             } catch (failure: ProcessException) {
@@ -282,28 +282,20 @@ internal actual fun execute(
 
         // the wait's budget: the expiry speaks TerminateProcess (the
         // Windows' kill's only face)
-        val timedOut = waitForChild(process.hProcess, options.timeout)
+        val timedOut = waitForChild(child.hProcess, options.timeout)
         mark("run: the wait spoke (timedOut=$timedOut)")
 
         // the join's answer: the threads' handles wait, then close
-        WaitForSingleObject(threads.out, INFINITE)
-        mark("run: the out drain joined")
-        CloseHandle(threads.out)
-        threads.err?.let { thread ->
-            WaitForSingleObject(thread, INFINITE)
-            CloseHandle(thread)
-        }
-        mark("run: the err drain joined")
-        threads.stdin?.let { thread ->
-            WaitForSingleObject(thread, INFINITE)
-            CloseHandle(thread)
-        }
+        joinDrains(threads)
+        mark("run: the drains joined")
 
+        mark("run: the code var is coming (the handle is ${child.hProcess})")
         val exitCode = alloc<DWORDVar>()
-        GetExitCodeProcess(process.hProcess, exitCode.ptr)
+        mark("run: the code var is allocated")
+        GetExitCodeProcess(child.hProcess, exitCode.ptr)
         mark("run: the exit code is ${exitCode.value}")
-        CloseHandle(process.hProcess)
-        CloseHandle(process.hThread)
+        CloseHandle(child.hProcess)
+        CloseHandle(child.hThread)
         mark("run: the child's handles are closed")
 
         // the job's hygiene: the child's done (killed or exited) —
@@ -323,6 +315,23 @@ internal actual fun execute(
         mark("run: the verdict is $answer")
         return answer
     }
+
+/**
+ * The drains' join: the threads' handles wait, then close (the
+ * capture's own answer).
+ */
+private fun joinDrains(threads: DrainThreads): Unit {
+    WaitForSingleObject(threads.out, INFINITE)
+    CloseHandle(threads.out)
+    threads.err?.let { thread ->
+        WaitForSingleObject(thread, INFINITE)
+        CloseHandle(thread)
+    }
+    threads.stdin?.let { thread ->
+        WaitForSingleObject(thread, INFINITE)
+        CloseHandle(thread)
+    }
+}
 
 /**
  * The verdict's faces: the ruled reason speaks Destroyed, the
@@ -623,6 +632,22 @@ private fun createPipes(
     }
 
 /**
+ * The child's own handles: the process and the thread, as plain
+ * values, and the pid. The spawn's struct rides the spawn's own
+ * arena (the `memScoped`'s chunks die with the scope), so the view
+ * into it is a dangling face: the later read of the handle reads
+ * freed memory — the arena's page goes away, and the read faults
+ * (the binary's crash: the exit code's own read, minutes after the
+ * spawn, on the freed page). The values ride OUT of the arena
+ * instead: the handles are copied while the arena still lives.
+ */
+private class ChildHandles(
+    val hProcess: HANDLE?,
+    val hThread: HANDLE?,
+    val pid: Long,
+)
+
+/**
  * The spawn's phase: the child's process, the stdio's faces (the
  * pipes' read ends; the stdin's face = the pumped pipe's read end,
  * the parent's real stdin under Inherit, the nothing's face under
@@ -635,7 +660,7 @@ private fun spawnChild(
     options: RunOptions,
     pipes: PipeHandles,
     job: HANDLE? = null,
-): PROCESS_INFORMATION =
+): ChildHandles =
     memScoped {
         // the stdio's faces, computed as plain values first — the
         // struct itself rides THIS scope (the arena's memory never
@@ -693,7 +718,9 @@ private fun spawnChild(
                 )
             }
         }
-        process
+        // the values ride out of the arena: the struct's view dies
+        // with the scope, the handles do not
+        ChildHandles(process.hProcess, process.hThread, process.dwProcessId.toLong())
     }
 
 /**
@@ -1109,7 +1136,7 @@ private class MingwSessionDriver(
         // boundary's failure face still owes the table's hygiene
         // (the run's own face closes its pipes; the session's face
         // had no such care, and the ledger's proof rides the leak)
-        val process =
+        val child =
             try {
                 spawnChild(executable, args, forced, pipes, job)
             } catch (failure: ProcessException) {
@@ -1117,9 +1144,9 @@ private class MingwSessionDriver(
                 closePipeHandles(pipes)
                 throw failure
             }
-        hProcess = process.hProcess
-        hThread = process.hThread
-        pid = process.dwProcessId.toLong()
+        hProcess = child.hProcess
+        hThread = child.hThread
+        pid = child.pid
 
         // the parent's write-end copies close BEFORE the reading: a
         // leaked handle turns the drain into a deadlock; the

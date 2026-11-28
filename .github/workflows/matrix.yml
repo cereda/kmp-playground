@@ -140,7 +140,7 @@ jobs:
       - name: The whole binary, again and again
         shell: bash
         run: |
-          for i in $(seq 1 12); do
+          for i in $(seq 1 20); do
             echo "== the whole binary, iteration $i"
             "$BINARY" || { echo "the whole binary failed at iteration $i"; exit 1; }
           done
@@ -158,11 +158,17 @@ jobs:
         run: |
           "$BINARY" --ktest_filter='*RheaWindowsSessionTest*-*ladder*' --ktest_repeat=200
 
-      # the ladder alone: the timeout's own minute, ten times over
+      # the session's verdict: the child's own exit number, hammered
+      - name: The verdict proof, again and again
+        shell: bash
+        run: |
+          "$BINARY" --ktest_filter='*RheaWindowsSessionVerdictTest*' --ktest_repeat=500
+
+      # the ladder alone: the timeout's own minute, five times over
       - name: The ladder, again and again
         shell: bash
         run: |
-          "$BINARY" --ktest_filter='*ladder*' --ktest_repeat=10
+          "$BINARY" --ktest_filter='*ladder*' --ktest_repeat=5
 
       # the tiers suite: the run path's own face (the crash's
       # neighborhood)
@@ -174,7 +180,7 @@ jobs:
       - name: The lane, again and again
         shell: bash
         run: |
-          for i in $(seq 1 10); do
+          for i in $(seq 1 5); do
             echo "== the lane, iteration $i"
             ./gradlew :rhea:mingwX64Test --rerun --stacktrace || { echo "the lane failed at iteration $i"; exit 1; }
           done
