@@ -395,8 +395,8 @@ The declared targets, and what each one is:
 |---|---|---|---|
 | JVM | `jvmTest` | real file system, real disk (+ fake/in-memory in tests) | Java 11 bytecode; the crash, group-commit, golden and cross-process suites run here |
 | Linux x64 / arm64 | `linuxX64Test` / cross-compile | real file system | the `linuxX64Test` suite runs on the Linux runners; the arm64 suite runs under the toolchain's own emulator |
-| Windows (mingw) | `mingwX64Test` | real file system | `mingwTest` adds the shared-access shim certification; the suite runs on the bed's Windows host |
-| macOS (Apple Silicon) | `macosArm64Test` | real file system | only `macosArm64` is declared; no `macosX64` target; the suite runs on the bed's Apple Silicon host |
+| Windows (mingw) | `mingwX64Test` | real file system | `mingwTest` adds the shared-access shim certification; the suite runs on a real Windows host |
+| macOS (Apple Silicon) | `macosArm64Test` | real file system | only `macosArm64` is declared; no `macosX64` target; the suite runs on a real Apple Silicon host |
 | iOS (device + simulator) | cross-compile | real file system | `iosArm64` + `iosSimulatorArm64` only; no `iosX64` |
 | JS | `jsNodeTest` (+ `jsBrowserTest`) | Okio's Node file system (Node); in-memory (browser) | single-threaded: parallelism interleaves |
 | wasmJs | `wasmJsNodeTest` (+ `wasmJsBrowserTest`) | Okio's Node file system (Node); in-memory (browser) | single-threaded: parallelism interleaves |
