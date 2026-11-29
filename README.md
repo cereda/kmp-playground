@@ -1,575 +1,534 @@
-# Rhea
+# TreasureMap
 
-_The Island's process runner: one port, five platforms, typed verdicts._
-
-## Highlights
-
-- **Typed verdicts.** A run returns `ProcessResult.Completed` or
-  `ProcessResult.Destroyed`. Any exit code is the tool's own answer; only
-  the boundary failing throws `ProcessException`.
-- **Never a shell.** You pass an executable and its arguments, typed and
-  separate. Rhea never parses, never splits, and the argv reaches the
-  kernel as you wrote it.
-- **The capture survives every outcome.** A killed tool's output stays in
-  your hands, and it is usually exactly the story you need. When a
-  session's pipe breaks, the exception carries the output collected so
-  far.
-- **Honest attribution.** The separate capture tells you which stream
-  said what. The merged capture keeps the true interleaving of both
-  streams and refuses to guess the attribution.
-- **A console mode.** Capture mode `NONE` is for interactive tools: no
-  pipes at all, the child writes straight to your console, and the user
-  types straight into the child.
-- **Kotlin Multiplatform.** `jvm`, `linuxX64`, `linuxArm64`,
-  `macosArm64`, `mingwX64`. One API, no platform cages.
-- **Dependency-free core.** The runner pulls no coroutines (the
-  suspending face is its own opt-in module), no logger facades, nothing.
-  Your logger adapts in one lambda.
+_A pure-Kotlin Multiplatform embedded key-value database: an LSM tree with typed collections, secondary
+indexes, transactions, snapshots, and an optional single-file ("portable") mode._
 
 ## Overview
 
-Rhea runs external commands for the Island of TeX's libraries. You give
-it an executable and its arguments, and you get back a typed verdict and
-whatever the tool printed. Shell quirks, exit code conventions and
-string splitting all die at the boundary. The library is two artifacts:
-the runner (`org.islandoftex:rhea`) and its optional coroutines face
-(`org.islandoftex:rhea-coroutines`), versions in lockstep.
+TreasureMap is a persistent, ordered `Map` for your app's data, a *database* rather than a mapping or GIS tool.
+You give it a key and it takes you straight to the valuable thing, much like a treasure map.
 
-| Target                                 | Machinery                                                                                      | Tests run           |
-|----------------------------------------|------------------------------------------------------------------------------------------------|---------------------|
-| `jvm`                                  | the JVM's `ProcessBuilder`                                                                     | wherever a JVM runs |
-| `linuxX64`, `linuxArm64`, `macosArm64` | POSIX `fork` + `execvp`, pipes drained by concurrent threads, the wait status factored by hand | on a matching host  |
-| `mingwX64`                             | Win32 `CreateProcessW`, anonymous pipes, the Microsoft quoting rules                           | on Windows          |
+It is a log-structured merge tree (write-ahead log, in-memory memtable, immutable sorted tables) sitting
+behind an ergonomic API: typed collections with `kotlinx.serialization`, secondary indexes with an
+index-aware query planner, transactions that flow through the coroutine context, snapshots, and
+observable queries. One line switches a directory of files into an SQLite-like single portable file.
+
+> [!note]
+> TreasureMap does not use JNI, JNA, or native library files (`.so`, `.dll`, or `.dylib`). It has one
+> internal `expect/actual` family for shared file access: a roughly 220-line Windows shim opens table
+> and follower handles with the sharing permissions concurrent readers need, which Okio's Windows
+> handles don't provide by default. On other platforms, a roughly 25-line actual delegates to Okio,
+> whose handles already support sharing. Everything else is `commonMain` Kotlin built on [Okio],
+> [kotlinx.coroutines], [kotlinx.serialization], and [atomicfu]. The same code runs on JVM,
+> Kotlin/Native (Linux, macOS, iOS, and MinGW), JS, and wasmJs.
+
+## Highlights
+
+- **Pure Common Kotlin**: One source set, plus one internal `expect/actual` family, the shared-access seam
+  (a ~220-line Windows shim; a ~25-line actual of Okio's own opens everywhere else). Runs wherever Okio runs.
+  Nothing to bundle per platform.
+- **Scales**: An LSM design: sequential writes, bounded memory, and background compaction.
+- **Fast where it counts**: In our comparison with RocksDB, SQLite, and H2 MVStore: 5 to 8 times RocksDB's rate
+  on lookups of missing keys, about 1.5 to 1.8 times on ordered scans, about 2 times on range scans, within
+  about 10% on bulk load and on random reads that fit the cache, and the smallest on disk for compressible data.
+  The full section is below.
+- **Small**: ~7,800 lines of `commonMain` Kotlin (~8,180 with the six platform actuals), including the LZ4 codec,
+  the single-file container, and the query layer.
+- **Safe**: Checksums everywhere, atomic commits, and a crash-injection test suite that cuts power after _N_ operations.
+- **Ergonomic**: Typed collections, indexes, and queries with a small DSL; transactions flow through coroutine context.
+- **Portable**: Switch between a directory of files and a single `.tmap` file by changing one line.
+- **Enforced single owner**: An open claims the database (a `LOCK` file, one create at open, one delete at close, nothing
+  on the hot paths); a second writing open fails with `DatabaseLockedException` instead of two processes racing their
+  manifests. Read-only cross-process followers exist beside the claim: `openMode = OpenMode.ReadOnly` opens an existing
+  database without touching the `LOCK`.
+- **Honest limits**: Single writer, no SQL. See [Limitations](#limitations-and-scope).
+
+## The honest advantages
+
+Every embedded database is a trade-off. Here is what choosing TreasureMap actually gets you, each claim
+with the place where you can check it:
+
+**One engine, one behavior, on every Kotlin platform.** The whole thing is a single `commonMain` source set,
+with one deliberate, internal seam: the shared-access seam (`expect/actual`, six files total: a ~220-line
+Windows (mingw) file-sharing shim, because Okio opens Windows handles without the sharing concurrent readers
+need; the shim opens table and follower handles with full file sharing on both sides; and five ~25-line
+actuals elsewhere, whose Okio backends already share). Beyond it, the JVM service, the Linux server binary,
+the iOS app and the browser page run the same code, byte for byte. There is no JNI to bundle, no per-platform
+artifact, and no platform where the features quietly differ. The same test suites run on every target that
+has a host (the target-status table in [Testing](#testing) says exactly what was run where).
+
+**You can read all of it.** Around 7,800 lines of `commonMain` including the LZ4 codec, the LSM machinery,
+the query planner and the single-file container (about 8,180 with the six platform actuals). When something
+behaves oddly, you can read to the bottom of it in an afternoon, and the formats, the formats' decisions
+and the crash-safety argument are documented in KDoc alongside the code itself.
+
+**The durability claims come with receipts.** Every block and record is checksummed, commits are atomic, and
+the test suite cuts the power mid-write and reopens, over and over (`CrashTest`, `PowerLossTest`).
+_"Your acknowledged write survives"_ is a tested invariant here, not a promise.
+
+**The API is shaped like application code.** Typed collections with secondary indexes and an index-aware
+planner, transactions that follow the coroutine context, snapshots, observable queries, per-record TTL, a
+change feed, incremental backups: what a Kotlin application needs from its storage, without SQL strings and
+without wrapping a byte-level API by hand.
+
+**It is fast where the everyday workloads are.** On identical hardware and the same workload, lookups of
+absent keys run 5 to 8 times RocksDB's rate, ordered and range scans 1.5 to 2 times, bulk load is within
+about 10%, and it is the smallest on disk for compressible data. Where it is behind (cache-missing reads,
+unsynced single writes), the numbers say that too, with the reasons ([Performance](#performance)).
 
 ## Installation
 
-The packages ride the GitLab Maven registry; every tag lands there as a
-release.
+The artifacts publish to the Island of TeX GitLab package registry. For Gradle (Kotlin DSL):
 
 ```kotlin
 repositories {
-    mavenCentral()
-    maven {
-        url = uri("https://gitlab.com/api/v4/projects/88599570/packages/maven")
+    maven("https://gitlab.com/api/v4/projects/88444416/packages/maven")
+}
+```
+
+For JVM projects:
+
+```kotlin
+dependencies {
+    implementation("org.islandoftex:treasuremap:<version>")
+}
+```
+
+For multiplatform projects:
+
+```kotlin
+commonMain {
+    dependencies {
+        implementation("org.islandoftex:treasuremap:<version>")
     }
 }
+```
 
-dependencies {
-    implementation("org.islandoftex:rhea:<version>")
+### The DaFLKt adapter (optional dependency, always built)
+
+[DaFLKt](https://gitlab.com/islandoftex/libraries/daflkt) is our own natural-language data filtering language
+(`title:contains:Dragons and year:>2000`, `tag:in:[fantasy,classic]`, `not (pages:<100) or classic:yes`).
+Every clause is `field:expression`, and the field is always followed by a colon. The adapter module
+evaluates DaFLKt queries as predicates over TreasureMap collection queries:
+
+```kotlin
+// brings org.islandoftex:daflkt in
+implementation("org.islandoftex:treasuremap-daflkt:<version>")
+```
+
+```kotlin
+import org.islandoftex.treasuremap.daflkt.filterByDafl
+
+val hits = books.filterByDafl("title:contains:Dragons and year:>2000") {
+    field("title") { it.title }
+    field("year") { it.year?.toString() }
 }
 ```
 
-## The API
+A worked example, the collection, the columns, and the operator families side by side:
 
-### `Rhea`, the facade
+```kotlin
+@Serializable
+data class Book(
+    val title: String,
+    val year: Int,
+    val pages: Int? = null,
+    val tags: List<String> = emptyList()
+)
 
-| Method                                                 | What it does                                                    |
-|--------------------------------------------------------|-----------------------------------------------------------------|
-| `run(executable, args, options): ProcessResult`        | runs the command and waits for the verdict                      |
-| `run(executable, vararg args, options): ProcessResult` | the same, with the arguments spelled out                        |
-| `start(executable, args, options): Session`            | starts a conversation instead: the child runs while you feed it |
-| `start(executable, vararg args, options): Session`     | the same, the vararg form                                       |
+val books = library.collection<Book>("books")
+val classics =
+    books.filterByDafl("tag:in:[fantasy,classic] and (year:<1990 or pages:missing) and not title:matches:^The") {
+        field("tag") { it.tags.firstOrNull() }           // null when the book has no tags
+        field("year") { it.year.toString() }
+        field("pages") { it.pages?.toString() }          // null: DaFLKt sees a MISSING field
+        field("title") { it.title }
+    }
+    .orderBy { it.title }
+classics.toList()   // List<Pair<id, Book>>, an ordinary Query result
+```
 
-### `ProcessResult`, the verdict
+What the mapping means: a projection returning `null` is a *missing* field. DaFLKt's
+`pages:missing`, `pages:has` and `pages:not_in:[...]` operators see exactly that (a `pages:has`
+matches every record whose projection is non-null and non-blank); equality-shaped operators
+(`field:value`, `equals:`, `in:`/`not_in:` through the property matcher) are false for a missing
+field. Every clause is `field:expression`: `field:value` is exact equality,
+`field:contains:`, `starts_with:`, `ends_with:`, `matches:` are the string family, `field:>18`
+(`>=`, `<`, `<=`) the numeric family, Double-based, and `field:in:[a,b]`/`not_in:` the list family,
+joined with `and`/`or`/`not` and parentheses.
 
-The run's outcome. A tool that exits non-zero still gives you a
-`Completed`, carrying that code; only the boundary itself failing throws
-`ProcessException`.
+Filtering is a scan-shaped operation: every candidate is decoded and the query evaluated per record
+(DaFLKt's own semantics: numeric comparisons are Double-based; an invalid query filters everything out
+instead of throwing). Equality through the property matcher works the way DaFLKt documents it;
+the adapter evaluates through the default matcher, exact string equality. The adapter is built for
+the same nine targets as the library; `org.islandoftex:daflkt` ships on the same train.
 
-| Member                            | Meaning                                                                                                                                                            |
-|-----------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `output: String`                  | everything the tool printed. Under `SEPARATE` this is the arrival order of the two drains; under `MERGED` it is the kernel's true order; under `NONE` it is empty. |
-| `Completed.exitCode: Int`         | the tool's own answer. Zero, failure codes, the shell's 127 convention: it is all vocabulary.                                                                      |
-| `Completed.stdout: String?`       | the stdout alone. Populated under `SEPARATE`, null under `MERGED` and `NONE`.                                                                                      |
-| `Completed.stderr: String?`       | the stderr alone, on the same terms.                                                                                                                               |
-| `Destroyed.reason: DestroyReason` | why the process was killed: `TIMEOUT`, or `DESTROYED` (you called `Session.destroy`). The output collected so far is in `output`.                                  |
+**Selective queries with an index: `findByDafl`.** When the query is selective (few matches in a large
+collection) and the filtered fields carry indexes, the second entry point translates the query's parsed tree
+into a typed condition that TreasureMap's planner serves from the registered indexes. The found candidates
+are then re-checked with the full DaFLKt predicate, so the semantics stay exactly DaFLKt's at index-served
+cost:
 
-### `ProcessException`, the boundary's failure
+```kotlin
+import org.islandoftex.treasuremap.daflkt.findByDafl
 
-The boundary's own failure: the command is missing, the platform refuses
-the spawn, or a pipe breaks mid-conversation. Every tier tells this
-story the same way (the POSIX tier detects a failed exec through an
-internal exit code and hands you the exception instead of the number).
-The `output` property holds whatever the tool printed before the
-failure: a broken session pipe carries the conversation so far, while a
-refused spawn has nothing to carry and answers `""`.
+val modern =
+    books.findByDafl("year:>=2000 and title:starts_with:The") {
+        column("year", Book::year) { it.toInt() }   // typed, Comparable-bound: parsed once, compared typed
+        column("title", Book::title) { it }         // the property's name is the index the planner may serve from
+    }
+```
 
-### `Session`, the conversation
+The columns must be `Comparable` (the translation compares typed values), and an operator with no
+index-served counterpart (`contains:`, `ends_with:`, `matches:` and friends) throws
+`DaflktTranslationException` instead of silently degrading; use `filterByDafl` for those queries. An `and`
+of two range comparisons over ONE property (`year:>=2000 and year:<2100`) is one interval to the planner,
+which drives the interval's index range alone.
 
-`Rhea.start` returns a `Session`: the child runs with its stdin
-connected to a pipe that you drive. This is the mode for conversational
-tools. You write the answer to a prompt while the child lives, you say
-when your input ends, and you can pull the plug early. The verdict
-arrives at `waitFor`, shaped exactly like `run`'s, and the capture and
-the sinks run live the whole time.
+>>> [!note]
+The bytecode targets Java 11: the library runs anywhere Java 11+ runs, while building it needs a JDK 17+
+(what Gradle 9 itself requires).
 
-| Member | Meaning |
+`kotlinx.serialization` must be applied in the consuming module (`kotlin("plugin.serialization")`) so
+your `@Serializable` classes get serializers. Okio, coroutines and serialization-protobuf come in
+transitively as `api` dependencies. For tests or in-memory use, add `com.squareup.okio:okio-fakefilesystem`.
+>>>
+
+Measured on the million-document scale (JVM, both paths): scan-shaped filtering runs at the engine's scan
+speed. The record decode dominates and the DaFLKt tree walk is not measurable beyond run-to-run variance
+(about 1.6M records/s; `matches:`'s regex is memoized per leaf, so a regex query costs the same as any other).
+A selective query over an indexed field uses `findByDafl`: at 1% selectivity, about 0.07 s per query (an
+interval plan over the index; the full scan of the same corpus takes about 0.62 s).
+
+## Quick start
+
+```kotlin
+import kotlinx.serialization.Serializable
+import okio.FileSystem
+import org.islandoftex.treasuremap.*
+
+@Serializable
+data class User(
+    val name: String,
+    val age: Int,
+    val email: String,
+    val tags: List<String> = emptyList()
+)
+
+suspend fun main() {
+    treasureMap(Storage.directory(FileSystem.SYSTEM, "/tmp/mydb")) { cache = 64.mb }.use { db ->
+        val users = db.collection<User>("users")
+        val byAge = users.index(User::age)          // an index on a property...
+        users.indexMany(User::tags)                  // ...or on each element of a collection property
+
+        users.insert("ada", User("Ada", 36, "ada@example.org", listOf("math")))
+        users["linus"] = User("Linus", 55, "linus@example.org")
+
+        println(users["ada"])                                                          // User(name=Ada, ...)
+        println(byAge.between(30, 40).ids())                                           // [ada]
+        println(users.find { (User::age gte 30) and (User::tags contains "math") }.ids())   // [ada], index chosen for you
+        println(users.where { "math" in it.tags }.orderBy(User::name).ids())           // [ada], a plain lambda filter
+    }
+}
+```
+
+## The API at a glance
+
+The complete, numbered guide lives in [`USAGE.md`](USAGE.md); the cheat sheet for every class
+and method is at the end of it. The shapes you will use most:
+
+| You want to... | Reach for... |
 |---|---|
-| `write(text)` / `write(bytes)` | writes to the child's stdin and flushes. Writing to a dead child throws `ProcessException`. Writing after `endOfInput` throws `IllegalStateException`: the child may well be alive, but your side of the pipe is done. |
-| `endOfInput()` | closes your side, so the child's stdin reads its EOF. |
-| `destroy()` | runs the kill ladder on demand; the verdict reports `DESTROYED`. On an already-exited child it does nothing. On POSIX the call blocks for the grace period; on the JVM and on Windows the waiting happens elsewhere and the call returns at once. |
-| `pid: Long` | the child's process id: the JVM's `Process.pid()`, the fork's pid, or the Win32 process id. |
-| `waitFor(): ProcessResult` | the verdict. Asking again, even from two threads at once, answers the same object. This is also where the leftovers go: the drained streams close, and so does a stdin you never spoke the end on, so a late `write` answers `ProcessException`. |
+| open a database | `treasureMap(storage) { }` · `Storage.directory(fs, path)` / `Storage.file(host, path)` |
+| raw key-value | `get` / `getMany` / `put` / `delete` / `write(batch)` / `scan(start?, endExclusive?, descending?)` |
+| typed CRUD | `db.collection<T>(name)`, then `insert`, `put`/`set`, `get`, `update(id) { }`, `delete`, `.exists`, `.count` |
+| a counter | `pages.increment(id, Page::hits)` (or `delta = 5`): atomic, returns the new value |
+| expiring records | `put(id, value, ttl = 30.minutes)`; `ttlOf(id)`; `purgeExpired()` |
+| an index | `users.index(User::age)`, `indexMany(User::tags)`, `index(name, unique = true) { }` |
+| a targeted query | `byAge.between(30, 40)` or `users.find { Person::age gte 18 }` + `.orderBy`/`.reversed()`/`.limit`/`.ids()`/`.first()` |
+| filter without an index | `users.where { "math" in it.tags }.orderBy { it.name }` |
+| atomic multi-key work | `db.write { batch }`, `db.transaction { }` (collections and the raw API join automatically) |
+| consistent reads | `db.withSnapshot { snap -> }` |
+| watch for changes | `users.all().observe()` (the whole collection), `collection.observe(id)`, `db.observeKey(key)`, `db.changes(start, end)` for the raw change feed |
+| back up / verify | `db.backupTo(fs, file)` (a portable file that reopens as the database), `db.backupIncrementalTo(fs, dir)` (a database DIRECTORY: repeated calls copy only the new tables), `db.verify()` (deep checksum + count report) |
+| schema evolution | `db.collection<T>(name, schemaVersion = 2) { migrateFrom<Old>(1) { } }`, `people.reindex()` |
+| maintenance/news | `db.flush()`, `db.compactAll()`, `db.stats()` |
 
-One rule above all: **the session's stdin is always a pipe**. The
-`stdin` option of `RunOptions` is ignored here, because the pipe's other
-end is your hand. Everything else composes as in `run`: the capture
-mode, the sinks, the timeout ladder.
-
-### `Stdin`, the sealed policy
-
-| Value                         | Meaning                                                                                                                                                  |
-|-------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `Stdin.Inherit` (the default) | the child reads your stdin: a prompt reaches the user, and the user's answer reaches the child                                                           |
-| `Stdin.Closed`                | the child reads an immediate end of stream. On Windows this means the child gets no stdin handle at all, and the tool's own read decides what that means |
-| `Stdin.From(bytes)`           | the child reads the given bytes, then an end of stream                                                                                                   |
-
-### `Sink`, the logger's seam
-
-A consumer for the tool's lines while they stream: a logger, the
-console, a file. The runner depends on nothing, so your logger adapts
-in one lambda.
-
-Lines arrive with their stream attached, which is the floor for level
-routing (stderr to the warnings, say). Under the merged capture lines
-arrive as `Stream.UNKNOWN`, because the pipe erased the attribution and
-Rhea refuses to guess. Under `NONE` no pipes exist and the sink hears
-nothing. The calls are serialized: even with two drains running, your
-sink sees one line at a time and needs no lock of its own.
-
-| Member                         | Meaning                                                       |
-|--------------------------------|---------------------------------------------------------------|
-| `Sink { line, stream -> ... }` | the live consumer of the child's lines, alongside the capture |
-| `Stream.OUT` / `Stream.ERR`    | the attribution under the separate capture                    |
-| `Stream.UNKNOWN`               | the attribution under the merged capture: the pipe erased it  |
-
-### `ByteSink`, the byte level
-
-The line sink waits for a newline: a prompt that never ends in one (the
-interactive tools' habit, `pdflatex`'s `?` among them) stays invisible
-until the child exits. `ByteSink` drops that wait. You get every chunk
-exactly as the pipe handed it over, the moment it arrived, one chunk at
-a time, serialized like the line sink.
-
-A chunk may split a UTF-8 sequence at its edge, so append the bytes
-somewhere and decode once at the end instead of decoding per chunk.
-Attribution follows the pipe's law: `OUT`/`ERR` under the separate
-capture, `UNKNOWN` under the merged one, nothing under `NONE`. The sinks
-compose: set both, and the same drain feeds each.
-
-| Member                              | Meaning                                                           |
-|-------------------------------------|-------------------------------------------------------------------|
-| `ByteSink { chunk, stream -> ... }` | the live consumer of the child's raw bytes, alongside the capture |
-
-### `RunOptions`, the modifiers
-
-Every field is optional; the unset ones stay out of the machinery.
-
-| Field | Type | Meaning |
-|---|---|---|
-| `capture` | `CaptureMode` | `SEPARATE` (the default: attributed streams), `MERGED` (both streams into one pipe, the kernel's true order, the attribution gone), or `NONE` (no pipes: the child writes to your console, nothing is captured) |
-| `stdin` | `Stdin` | `Inherit` (the default), `Closed`, or `From(bytes)` |
-| `directory` | `String?` | the child's working directory; null keeps yours |
-| `environment` | `Map<String, String>` | variables the child's inherited environment gains or overrides |
-| `sink` | `Sink?` | the live consumer of the child's lines alongside the capture; null is the silent capture |
-| `byteSink` | `ByteSink?` | the raw-byte version of the same idea; null is the byte level unheard |
-| `timeout` | `Duration?` | how long the child may run before the boundary kills it; null lets it run as long as it wants |
-| `killOnParentDeath` | `Boolean`, default true | the orphan fence: when rhea's own process dies, the child dies with it. `false` is the daemon's door: the child may outlive the run. A no-op on macOS, where the kernel offers no such mechanism |
-
-### `rhea-coroutines`, the suspending face
-
-The `rhea-coroutines` artifact adds the suspending face of the same API:
-two `await` functions, nothing else. The dependency is opt-in and one-way
-(the coroutines face knows the runner, never the reverse), and the
-versions ride in lockstep with the runner's own.
+**Indexes are range scans.** A collection is one contiguous key range of the shared ordered keyspace, and
+each index is another; the planner reads only the ranges an index can match, and the result does not
+depend on which index it chooses:
 
 ```kotlin
-dependencies {
-    implementation("org.islandoftex:rhea-coroutines:<version>")
+val adults = users.find { (User::age gte 30) and (User::tags contains "math") }
+adults.explain()      // text description of how it runs (index vs scan, filters, streamed or in-memory sort)
+```
+
+**Ordering without a sort.** When the source can serve the order itself there is no sort step at all: the
+query streams from the far end of the scan with constant memory:
+
+```kotlin
+byAge.all().reversed()                    // the index walked backwards (ties in id order)
+users.all().orderById(descending = true)  // the id scan walked backwards
+byAge.all().orderBy(User::age, descending = true)  // orderBy on the served property streams
+```
+
+**Atomic batches.** A `WriteBatch` is applied as one log record. After a crash, all of it is visible or none:
+
+```kotlin
+val batch = WriteBatch()
+    .put("a".encodeToByteArray(), "1".encodeToByteArray())
+    .put("b".encodeToByteArray(), "2".encodeToByteArray())
+    .delete("old".encodeToByteArray())
+db.write(batch)               // one WAL record, one atomic apply
+```
+
+**Transactions follow the coroutine.** Everything inside `db.transaction { }` sees its own staged writes
+(read-your-writes) and commits all-or-nothing. Nested code, collections and the raw API included:
+
+```kotlin
+db.transaction {
+    users.update("ada") { it.copy(age = it.age + 1) }
+    users["linus"] = User("Linus", 56)          // stuck -> both writes roll back
+}                                   // both writes commit together, or neither does
+```
+
+**Snapshots are frozen views.** Writes after the snapshot are invisible to it, and it never blocks writers:
+
+```kotlin
+db.withSnapshot { snap ->
+    users["ada"] = User("Ada", 37)                       // the live db changes...
+    println(snap.get("ada".encodeToByteArray()))         // ...the snapshot sees the old value
 }
 ```
 
-The names are `await` everywhere, so the blocking and the suspending
-faces never blur into an overload pair. The pair wears one import of
-its own (the extensions are top-level, so they wear it even though the
-package is the runner's):
+**Observers re-read the current result.** `query.observe()` emits the full result now and after every
+relevant commit; narrow the query or debounce very large results:
 
 ```kotlin
-import org.islandoftex.rhea.await
+users.find { (User::age gte 18) }.observeCount()
+    .collect { count -> println("adults: $count") }
 ```
 
-| Member | Meaning |
+A **change feed** delivers the changes themselves instead: `db.changes(start, end)` emits every committed
+put and delete in commit order (`Change(key, value, commit)`; a null value is a delete), one emission per
+change with transactions sharing one commit number, which is what a sync destination wants. A subscriber that
+falls behind its bounded buffer fails the feed with `FeedFellBehindException` rather than losing a change.
+
+## How it works (architecture)
+
+**The write path.** Every write is one append to the write-ahead log, applied to the in-memory memtable;
+flushing turns full memtables into immutable, sorted, checksummed tables, and background compaction keeps
+merging those into fewer, larger ones:
+
+```mermaid
+flowchart TD
+    W["put · delete · write(batch) · transaction"] --> WAL["WAL append (crc32c)"]
+    WAL --> MEM["memtable (sorted)"]
+    MEM -->|"full: memTableBytes"| FROZEN["frozen memtables"]
+    FROZEN -->|"flush"| SST["SSTable (immutable, sorted, checksummed)"]
+    SST --> C["background compaction"]
+    C -->|"size-tiered: merge same-tier neighbors"| BIG["fewer, larger SSTables"]
+    C -->|"leveled: push down through levels"| BIG
+    SST -.->|"registered as live"| MAN["MANIFEST (crc-framed, rewritten atomically on open)"]
+```
+
+**The read path.** A point read checks the memtables first, then the tables from newest to oldest; within
+a table, three in-memory checks narrow the read to one cached block:
+
+```mermaid
+flowchart TD
+    GET["get(key)"] --> AM["active memtable"]
+    AM -->|miss| FM["frozen memtables"]
+    FM -->|miss| T["SSTables, newest to oldest"]
+    T --> P["per table: key range check, then bloom filter, then the sparse index,<br/>down to one block (cached)"]
+```
+
+**Key layout for collections** (all collections share the one ordered keyspace):
+
+```
+record :  <name> 00 <id>                                  -> serialized value
+index  :  <name> 01 <indexName> 00 <ordered value> <id>   -> id
+```
+
+A collection is therefore one contiguous key range (`name\0` to `name\1`), and an index is another, so
+scans, prefix queries and index range queries are all plain ordered range scans.
+
+**Directory-mode files**
+
+```
+00000007.sst     immutable sorted tables
+00000012.wal     write-ahead logs (one per memtable)
+MANIFEST         live-file log
+LOCK             the single owner's claim (created at open, deleted at close)
+*.tmp            in-flight files, deleted on open if orphaned
+```
+
+## Testing
+
+```bash
+./gradlew gate               # the quality gate for a change: spotless, detekt, tapmoc, kover, changelogCheck, jvmTest, strict Dokka
+scripts/test-all.sh          # every test target this machine can run, with a PASS/FAIL summary
+```
+
+Most tests live in `commonTest` and run on every target; a few use a real disk and are JVM-only
+(`jvmTest`: the golden databases, group commit and fsync behavior). Each suite target runs the same
+tests: model comparisons against an in-memory map, torn WAL tails, parallel writers/flushes/compactions,
+a crash-injection sweep that "loses power" after N operations and reopens (every acknowledged write must
+be there), container scenarios for the single-file mode, query/put correctness against brute force, and
+the housekeeping flows (migration, reindex, unique-index failure). Browser targets need Chrome and run
+on an in-memory file system, and single-threaded targets interleave instead of running in parallel.
+
+| Target | Status |
 |---|---|
-| `Rhea.await(executable, args, options): ProcessResult` | the everyday run as a suspension point. A cancelled await returns control at once, and the child's life stays with its own options (the timeout's ladder, the orphan fence) |
-| `Session.await(): ProcessResult` | the conversation's verdict as a suspension point. A cancelled await pulls the plug: the child dies by the ladder's hand. The session's own timeout answers `Destroyed(TIMEOUT)` through the same face |
+| JVM | Full suite passes (current code), including the crash-injection, format-compatibility and real-disk tests. Most benchmark numbers are from here. |
+| Linux native (x64) | Full common suite passes (current code). Benchmarked: see [Performance](#performance). |
+| JS (Node), wasm (Node) | Full common suite passes (current code). |
+| JS (browser), wasm (browser) | Full common suite passes in headless Chrome, on an in-memory file system. A browser has no persistent storage backend yet. |
+| macOS, iOS | Compile from the same common sources (cross-compiled on every CI run and by `scripts/test-all.sh`); the test suite itself has never been run on them. It will run where a matching host exists. |
+| Windows (mingw) | The suite has run on a real Windows machine (`mingwX64Test` on NTFS): the common suites on the fake file system plus the mingw-only suite that certifies the Windows sharing shim end to end. Cross-compiled everywhere else. |
 
-The blocking wait parks on a worker thread that can afford it: the
-JVM's IO pool, the natives' default pool. The pool is the ceiling: that
-many awaits park that many threads.
+The declared targets, and what each one is:
 
-The run's await: the everyday run, suspended.
-
-```kotlin
-val result = Rhea.await("kpsewhich", args = listOf("--version"))
-```
-
-The session's await: the verdict as a suspension point.
-
-```kotlin
-val session = Rhea.start("pdflatex", args = listOf("paper.tex"))
-val result = session.await()
-```
-
-The cancellation's law is the session's own: if you change your mind,
-the child does not outlive the decision.
-
-```kotlin
-val job = launch { session.await() }
-// the caller's own change of mind:
-job.cancel()   // the child is destroyed
-```
-
-The concurrency is the point: the runs the blocking API would
-serialize, the suspending face races. Each await parks on its own
-worker thread; the verdicts meet at the end.
-
-```kotlin
-coroutineScope {
-    // the two tools run at once, each parked on its own worker thread
-    val kpsewhich = async { Rhea.await("kpsewhich", args = listOf("--version")) }
-    val pdflatex = async { Rhea.await("pdflatex", args = listOf("--version")) }
-    val verdicts = listOf(kpsewhich, pdflatex).awaitAll()
-}
-```
-
-And the structured face: a scope's cancellation reaches every session
-its children await. One pull of the plug, every session's own hook
-fires, every still-alive child destroyed.
-
-```kotlin
-coroutineScope {
-    // the conversions race; the scope's cancellation destroys
-    // every session still awaited
-    val conversions =
-        listOf("pdf", "dvi").map { format ->
-            async {
-                Rhea.start("pdflatex", "-$format", "paper.tex").await()
-            }
-        }
-    conversions.awaitAll()
-}
-```
-
-The failures keep the runner's vocabulary: the boundary's refusals
-throw `ProcessException` through the await; the exit codes stay
-answers.
-
-### The timeout ladder
-
-When the timeout expires the boundary acts in stages: the graceful kill
-first (SIGTERM on the POSIX tier, `destroy()` on the JVM), a grace
-period for the child's own cleanup, then the forceful escalation
-(SIGKILL; on Windows, `TerminateProcess`, since Windows knows no
-gentler face). The verdict is `Destroyed` and the partial capture
-survives. A child that finishes inside the timeout is never touched.
-
-### Orphan processes
-
-By default the child does not outlive you. When rhea's own process
-dies, the child is killed through each tier's mechanism: the JVM's
-shutdown hook, Linux's `PR_SET_PDEATHSIG` (instant and unconditional),
-and on Windows the job object's kill-on-close, which takes the child's
-whole tree along. macOS is the documented silence: the kernel offers no
-parent-death answer, so the fence does nothing there.
-
-The `killOnParentDeath = false` option is the daemon's door: launchers
-that spawn a child meant to outlive them open it explicitly.
-
-## Usage
-
-The everyday run. You get a verdict, and the exit code is an answer,
-not a failure.
-
-```kotlin
-val result = Rhea.run("kpsewhich", "--version")
-
-when (result) {
-    is ProcessResult.Completed -> println(result.output)
-    is ProcessResult.Destroyed -> error("the tool hung: ${result.output}")
-}
-```
-
-A missing command is never a verdict, it is the exception. Every tier
-throws it, and a blank executable throws the same way.
-
-```kotlin
-try {
-    Rhea.run("no-such-tool-anywhere")
-} catch (failure: ProcessException) {
-    // the boundary's own failure: the child never ran
-    println("the boundary refused: ${failure.message}")
-}
-```
-
-Want to know which stream said what? That is the separate capture, the
-default.
-
-```kotlin
-val result = Rhea.run(
-    "/bin/sh",
-    args = listOf("-c", "echo answered; echo complained >&2"),
-)
-result.stdout?.let { println("the answer: $it") }
-result.stderr?.let { println("the complaint: $it") }
-```
-
-Sometimes the interleaving itself is the artifact (a LaTeX log, say).
-The merged capture joins the streams at the pipe level and keeps the
-kernel's true order.
-
-```kotlin
-val result = Rhea.run(
-    "pdflatex",
-    args = listOf("document.tex"),
-    options = RunOptions(capture = CaptureMode.MERGED),
-)
-```
-
-Interactive tools want a real terminal, not a capture. `CaptureMode.NONE`
-gives them exactly that: whatever the tool writes, prompt or progress or
-question, your console shows it the instant it is written, and whatever
-you type reaches the tool. The verdict still arrives with the exit code;
-the capture fields stay empty.
-
-```kotlin
-// pdflatex's question marks reach the user, the user's typed answer
-// reaches pdflatex, and the run still returns typed
-val result = Rhea.run(
-    "pdflatex",
-    args = listOf("document.tex"),
-    options = RunOptions(capture = CaptureMode.NONE),
-)
-```
-
-The modes compose: a pumped stdin still rides its own pipe while stdout
-and stderr stay raw.
-
-```kotlin
-val result = Rhea.run(
-    "bc",
-    options = RunOptions(
-        capture = CaptureMode.NONE,
-        stdin = Stdin.From("2 + 2\n".encodeToByteArray()),
-    ),
-)
-```
-
-The child's surroundings: a working directory and an environment
-override.
-
-```kotlin
-val result = Rhea.run(
-    "latexmk",
-    args = listOf("-pdf", "paper.tex"),
-    options = RunOptions(
-        directory = "/tmp/build",
-        environment = mapOf("TEXMFOUTPUT" to "/tmp/build"),
-    ),
-)
-```
-
-The sink sees every line as it streams, with its attribution.
-
-```kotlin
-val result =
-    Rhea.run(
-        "pdflatex",
-        args = listOf("document.tex"),
-        options =
-            RunOptions(
-                sink = { line, stream ->
-                    if (stream == Stream.ERR) System.err.println(line) else println(line)
-                },
-            ),
-    )
-```
-
-When the output matters below the line (a prompt that never ends in a
-newline, a progress bar rewriting itself), the byte sink gets each chunk
-as the pipe hands it over. A prompt wakes this sink while the child
-still runs; the line sink above would have waited for the exit.
-
-```kotlin
-val heard = StringBuilder()
-
-val result =
-    Rhea.run(
-        "pdflatex",
-        args = listOf("-interaction=nonstopmode", "document.tex"),
-        options =
-            RunOptions(
-                byteSink = { chunk, _ ->
-                    heard.append(chunk.decodeToString()) // append, decode at the end
-                },
-            ),
-    )
-```
-
-A chunk may split a UTF-8 sequence at its edge, so the honest decoder
-appends the bytes and decodes once at the end. The example shows the
-shape; the law above is the full story.
-
-The conversation: `Rhea.start` returns a session whose stdin is a pipe
-you drive. You write the answer while the child lives, you speak the
-end, you read the verdict. The real case: pdflatex's errorstop mode
-stops at the `?` prompt, a prompt that never ends in a newline, so the
-byte sink smells it the moment it is written, and your hand stands in
-for the keyboard (`x` means exit; a line on a pipe ends in `\n` alone,
-the Enter key's console accent).
-
-```kotlin
-val heard = StringBuilder()
-
-val session =
-    Rhea.start(
-        "pdflatex",
-        args = listOf("-errorstopmode", "paper.tex"),
-        options =
-            RunOptions(
-                byteSink = { chunk, _ ->
-                    heard.append(chunk.decodeToString()) // the prompt's ASCII survives the chunk's edges
-                    if (heard.contains("? ")) println("the tool asks")
-                },
-            ),
-    )
-
-session.write("x\n")   // the answer to the prompt the byte sink smelled
-session.endOfInput()
-
-val result = session.waitFor()
-
-when (result) {
-    is ProcessResult.Completed -> println("the tool answered: ${result.exitCode}")
-    is ProcessResult.Destroyed -> error("the tool was destroyed: ${result.reason}")
-}
-```
-
-The child's identity: the pid answers for logs and ledgers while the
-conversation runs.
-
-```kotlin
-val session = Rhea.start("pdflatex", args = listOf("paper.tex"))
-println("the tool runs as pid ${session.pid}")   // the platform's own number
-
-val result = session.waitFor()
-```
-
-Feeding stdin: the child gets the bytes, then the pipe closes. If the
-child dies mid-feed, the verdict still arrives (the pump's failure never
-swallows it).
-
-```kotlin
-val result =
-    Rhea.run(
-        "bc",
-        options =
-            RunOptions(
-                stdin = Stdin.From("2 + 2\n".encodeToByteArray()),
-            ),
-    )
-```
-
-The disabled stdin: `Stdin.Closed` hands the child an immediate end of
-stream, which converts every hang into an ending. A tool that waits for
-input reads the EOF and answers on its own terms: pdflatex's errorstop
-mode, probed on a real tree, stops at the `?` prompt, reads the end of
-stream, prints `! Emergency stop.` and exits with code 1 (the tool's own
-vocabulary; the verdict is a clean `Completed`). Nothing hangs, the log
-explains, and you decide.
-
-```kotlin
-val result =
-    Rhea.run(
-        "pdflatex",
-        args = listOf("-errorstopmode", "paper.tex"),
-        options = RunOptions(stdin = Stdin.Closed),
-    )
-```
-
-The timeout: a hung child is destroyed, the ladder runs, the partial
-capture survives.
-
-```kotlin
-val result =
-    Rhea.run(
-        "pdflatex",
-        args = listOf("interactive.tex"),
-        options = RunOptions(timeout = 30.seconds),
-    )
-
-when (result) {
-    is ProcessResult.Completed -> println(result.output)
-    is ProcessResult.Destroyed -> println("killed after 30s: ${result.output}")
-}
-```
-
-The daemon's door: the orphan fence is on by default, but a launcher
-that spawns a child meant to outlive it opens the door explicitly.
-
-```kotlin
-val result =
-    Rhea.run(
-        "my-daemon",
-        args = listOf("--serve"),
-        options = RunOptions(killOnParentDeath = false),
-    )
-```
-
-## The proof
-
-Every change rides one gate:
-`./gradlew allTests spotlessCheck detekt koverVerify changelogCheck
-dokkaGenerateHtml -PwarningsAsErrors=true`. That is all five targets'
-tests, the formatting, static analysis with zero issues tolerated, the
-coverage floors, the changelog's consistency, and a dokka pass that
-refuses undocumented public declarations, all with warnings treated as
-errors.
-
-Coverage over the JVM-visible surface (both modules), straight from the
-kover report:
-
-| Unit | Score | Floor | The uncovered faces |
+| Target | Gradle task | Storage backend | Notes |
 |---|---|---|---|
-| Lines | 99.6% (268 of 269) | 95% | the Windows' null-device sniff; the forceful escalation's line, proven by its own test in isolation (the full suite's report loses the daemon ladder thread's data) |
-| Branches | 92.9% (78 of 84) | 90% | the same faces' edges, plus a few compiler-generated exhaustiveness edges |
+| JVM | `jvmTest` | real file system, real disk (+ fake/in-memory in tests) | Java 11 bytecode; the crash, group-commit, golden and cross-process suites run here |
+| Linux x64 / arm64 | `linuxX64Test` / cross-compile | real file system | the `linuxX64Test` suite runs on this machine; arm64 cross-compiles |
+| Windows (mingw) | `mingwX64Test` / cross-compile | real file system | `mingwTest` adds the shared-access shim certification |
+| macOS (Apple Silicon) | cross-compile | real file system | only `macosArm64` is declared; no `macosX64` target |
+| iOS (device + simulator) | cross-compile | real file system | `iosArm64` + `iosSimulatorArm64` only; no `iosX64` |
+| JS | `jsNodeTest` (+ `jsBrowserTest`) | Okio's Node file system (Node); in-memory (browser) | single-threaded: parallelism interleaves |
+| wasmJs | `wasmJsNodeTest` (+ `wasmJsBrowserTest`) | Okio's Node file system (Node); in-memory (browser) | single-threaded: parallelism interleaves |
 
-Both floors hold; the gate's `koverVerify` speaks these numbers every
-build.
+**The golden databases are the format contract.** `treasuremap/src/jvmTest/resources/golden/` holds a directory-mode
+database and a single-file one written by an earlier build; every run opens copies and checks them. The
+Gradle precondition `checkGoldenDatabases` fails a run that starts without those files (restore them from
+git; nothing to lose). If `GoldenTest` fails after an engine change, there is a backward-compatibility
+bug to resolve or a reader/migration to add; regeneration (`scripts/make-golden.sh`) is a deliberate,
+reviewed, committed act that must be accompanied by a version bump and a reader for the previous format.
 
-| Suite | Runs on | Tests | What it proves |
-|---|---|---|---|
-| `commonTest` | every target | 4 | the caller's own failures (the blank executable), the await pair's blank faces |
-| `jvmTest` | any JVM host | 92 | the `ProcessBuilder` tier, the session's edge cases, and the await pair: the conversation, the verdict's cache, the timeout's ladder, the cancellation's plug-pull — carried twice, by the host's own shell and by the tier's own child |
-| `posixTest` | `linuxX64`, `linuxArm64` and `macosArm64` | 37 | the fork tier: the conversation, the timeout ladder, the orphan fence, the broken pipe, the await faces |
-| `mingwX64Test` | `mingwX64` | 33 | the Win32 tier: quoting, the environment block, the job fence, the handle ledger, the await faces |
-| `linuxTest` | `linuxX64` and `linuxArm64` | 2 | the `PR_SET_PDEATHSIG` fence for real, and the fd ledger: a captured run leaves no file descriptor behind |
+## Crashes, corruption and recovery
 
-The counts span both modules: the runner's own suites and the
-coroutines face's await proofs. The JVM suite carries its proofs twice:
-the shell's own (the redirections, the traps, the builtins — real
-coverage of the host's tools) and a portable mirror (the tier's own
-child, the very same expectations, on every host). On the hosts without
-a shell the shell's proofs stand down and the mirror carries the faces
-alone, so the Windows lane runs the whole JVM suite. Five CI lanes run
-the matrix on every push of the proof mirror: Linux x64 (the JVM and the
-Linux suites, the coverage gate), Linux ARM64 (the JVM suite, on the
-real hardware), macOS ARM64, Windows x64 (the Win32 tier and the JVM
-suite) and Linux ARM64 under the emulator the Kotlin/Native toolchain
-brings (the Kotlin compiler has no aarch64 host, so the ARM's native
-suites are cross-compiled and run there). Native suites run on the hosts
-that can execute them; the other targets compile as part of the build.
+**What a crash can and cannot do.** Kill the process at any instant (`kill -9`, a crash, the OOM killer)
+and the database reopens with every write it acknowledged: the write-ahead log replays to its last intact
+frame and a torn tail is discarded silently. What "acknowledged" means is the one durability decision you
+make: `Durability.ProcessCrash` (the default) guarantees survival of *process* crashes but may lose the last
+frames of a power cut; `Durability.PowerLoss` fsyncs every commit, so acknowledged writes survive the machine
+dying too. Damage beyond that (a bad disk, a bit flip, a half-copied file) is caught by checksums: the read
+or the open fails with `TreasureMapCorruptionException`. **A damaged database never silently answers with
+wrong data.**
+
+**Check the damage.** `db.verify()` reads every table end to end and reports a `TreasureMapIntegrity`:
+`ok`, a list of `problems` (for example `"...sst: checksum mismatch"`), the table count and the
+entry count. Reads of undamaged data keep working while damage exists: a checksum failure hits only the
+block that carries it.
+
+**Recover.** The ladder, honest first:
+
+1. **Restore from your latest incremental backup** (`backupIncrementalTo`): the backup directory *is* an
+   openable database. Open it, or copy its records into a fresh one. Nothing below beats having one.
+2. **No backup? Salvage what reads.** Damage is usually one table's block. A full scan stops where the
+   damage is; everything before it still reads. The recipe in
+   [USAGE.md §20](USAGE.md#20-crashes-corruption-and-recovery) copies every readable record into
+   a fresh database and always terminates, never returning wrong data on the way.
+3. **Never** hand-edit the files (the checksums and the manifest cross-checks turn edits into certain damage)
+   and never copy a live directory (use `backupTo`, which snapshots consistently).
+4. **A crashed process leaves its `LOCK` behind on purpose.** The single-owner claim (an open refuses a second
+   writer with `DatabaseLockedException`) cannot know who died, so it refuses rather than guess; whoever KNOWS
+   the owner is dead (the restart script, the supervisor) deletes the lock file and opens again. Set
+   `lockPolicy = LockPolicy.Off` only when you know a second writer cannot happen.
+
+The full operator story with the salvage loop is in [USAGE.md §20](USAGE.md#20-crashes-corruption-and-recovery).
+
+## Performance
+
+Everything quoted here is measured; [Is this for you?](#is-treasuremap-right-for-you) ends with what the
+ratios mean for a project, and the reasons behind every headline are stated right with the number. Read
+ratios, not absolute figures and, before relying on any of them, watch the same data-to-cache ratio as
+your own. The headlines, from our comparison harness (each comparison runs all engines in one JVM, on the
+same machine, with the same keys and values) against RocksDB (JNI), SQLite and H2 MVStore on two laptops,
+1 and 5 million records:
+
+- lookups of keys that are **absent** ran about 5 to 8 times RocksDB's rate. A miss never touches the
+  block cache: the tables' key ranges reject it in memory before any block is read, so the cost is a
+  handful of comparisons and entries from the WAL-tolerant in-memory state; SQLite measured 17 to 27
+  times slower, MVStore 5.5 to 15 times;
+- ordered scans about 1.5 to 1.8 times RocksDB's rate, 100-row range scans about 2 to 2.2 times (the rows
+  arrive sequential and LZ4-decompressed, and the scan is the format's native shape);
+- **smallest on disk for compressible values** (12% below RocksDB, ~30% below MVStore, 4.5 times smaller
+  than SQLite); for **incompressible** values it is the largest, about 1.5 times RocksDB (size-tiered
+  compaction leaves several similar-sized tables resident at once, which costs nothing when values
+  compress well);
+- bulk load and cached random reads **within about 10% of RocksDB**; where MVStore keeps decoded pages as
+  heap objects it is about 2.3 times faster while the data fits in the cache;
+- where it is **behind**, the reasons: a cache-missing read pays its fill-in (7 to 25% behind RocksDB with
+  the data beyond it), and a single write appends through the WAL alone: the unsynced single-`put` rate
+  keeps level with RocksDB at 5M records and sat about 15% behind it at 1M in the same runs.
+
+| Scenario (both engines in one JVM, same workload) | TreasureMap vs. RocksDB                | vs. SQLite           | vs. H2 MVStore                                |
+|---------------------------------------------------|----------------------------------------|----------------------|-----------------------------------------------|
+| lookups of **missing** keys                       | about **5 to 8x faster**               | 17 to 27x            | 5.5 to 15x                                    |
+| ordered full scans                                | about **1.5 to 1.8x faster**           | 1.4 to 1.8x          | MVStore ahead while data fits the cache       |
+| 100-row range scans                               | about **2 to 2.2x faster**             | 2.4 to 2.7x          | MVStore ahead while data fits the cache       |
+| bulk load / cached random reads                   | about level (within 10%)               | several times faster | reads/scan gap mostly closes beyond the cache |
+| on-disk size, compressible values                 | about **12% smaller**                  | 4.5x smaller         | ~30% smaller                                  |
+| unsynced single writes                            | 14 to 16% slower (level at 5M records) | n/a                  | n/a                                           |
+| **Native code required**                          | **none** (pure Kotlin)                 | C library via JNI    | none (on the JVM, heap-resident pages)        |
+
+
+**Current numbers, JVM** (10 million records of 100 bytes with text-like values, default options):
+
+| Measurement                                       | Rate                                                                                                        |
+|---------------------------------------------------|-------------------------------------------------------------------------------------------------------------|
+| bulk load, ascending keys, inside `db.write`      | about 1.5M records/s (the benchmark loop as a whole: about 1.0M/s)                                          |
+| bulk load, random key order, whole benchmark loop | about 680k records/s                                                                                        |
+| random point read, after compaction (one table)   | about 125k/s                                                                                                |
+| read of a missing key                             | about 750k/s inside the tables' key ranges (bloom filters), over 1M/s outside them                          |
+| `compactAll` of 10M entries                       | 7.3 s (1.4M entries/s)                                                                                      |
+| size on disk                                      | 290 MiB for about 1.1 GB of values (ascending keys)                                                         |
+| reopen                                            | tens of milliseconds                                                                                        |
+| typed `putAll` with 2 indexes (100k documents)    | about 130k docs/s (163k at 300k; 123k in the baseline table)                                                |
+| commits with `Durability.PowerLoss`               | 700/s with one writer, 4.8k/s with eight concurrent writers (group commit), 63k records/s in batches of 100 |
+
+## Is TreasureMap right for you?
+
+**Reach for it when you want:**
+
+- one persistent store for **every Kotlin target**, with no JNI and no native library
+  to bundle per platform;
+- reads that often **miss** (existence checks, de-duplication), ordered scans and
+  range scans, the strongest cases in the comparison;
+- **small on disk** when values compress, and competitive bulk loads;
+- a real **application-level API** without SQL: typed collections, indexes with an
+  index-aware planner, transactions, snapshots, observable queries;
+- **safety you can check**: checksums everywhere, atomic commits, crash-injection
+  tests, a format contract the tests enforce;
+- **one file** when you need one, switchable with a line.
+
+**Reach for something else when you need:**
+
+- the most mature engine at very large scale: RocksDB has leveled compaction, column
+  families, reverse iteration, TTL and a large tuning surface;
+- write-heavy random I/O or random reads over data far larger than memory (about 15%
+  behind RocksDB on unsynced single writes at 1M records, level at 5M; 7 to 25% behind
+  on cache-missing reads);
+- SQL, joins, ad hoc queries, or several processes and writers on one database: use SQLite;
+- the fastest reads and scans with everything on-heap on the JVM: H2 MVStore on data
+  that fits in memory;
+- space back from a portable file, or fast single-file writes (single-file mode serializes
+  all file I/O through one lock: about 40% of the JVM's bulk-load rate);
+- browser persistence (browser builds run on a user-supplied `FileSystem`; nothing
+  survives a page reload).
+
+**A fair summary.** TreasureMap is a good fit for Kotlin Multiplatform applications that want one embedded
+store with typed collections and indexes, and which read ordered or look up keys that are often absent,
+with competitive speed and nothing native to ship. It is not trying to replace RocksDB for very large
+write-heavy services, SQLite for relational data, or an in-memory structure when the data fits in the heap.
 
 ## License
 
-This library is licensed under the
-[New BSD License](https://opensource.org/licenses/BSD-3-Clause).
+This project is licensed under the [New BSD License](https://opensource.org/licenses/BSD-3-Clause).
+
+[Okio]: https://square.github.io/okio/
+[kotlinx.coroutines]: https://github.com/Kotlin/kotlinx.coroutines
+[kotlinx.serialization]: https://github.com/Kotlin/kotlinx.serialization
+[atomicfu]: https://github.com/Kotlin/kotlinx-atomicfu

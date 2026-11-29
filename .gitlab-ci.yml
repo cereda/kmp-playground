@@ -1,173 +1,84 @@
+# TreasureMap's GitLab CI: the same gate the repository runs locally, plus the Linux
+# targets on Temurin images. Gradle tasks only; the wrapper scripts under scripts/ stay
+# for interactive use.
+#
+# Deferred on purpose: the browser suites (jsBrowserTest, wasmJsBrowserTest). They need a
+# real Chromium — Ubuntu images carry only the snap stub of Chromium, and the browser
+# launcher needs --no-sandbox as root (GitLab's Docker executor), so a Debian-based image
+# with `-Pkotlin.js.browser.karma.browsers=chrome-headless-no-sandbox` is the recipe to
+# bring them back. Until then they run via `scripts/test-all.sh -Pbrowser`
+# on a machine with Chrome.
+
+stages: [verify, publish]
+
+default:
+  image: eclipse-temurin:21-jdk
+  before_script:
+    - apt-get update -qq
+    - apt-get install -y -qq git # git for the runner's checkout; Gradle runs on the image's 21 and tapmoc enforces the Java 17 bytecode, so no second JDK is needed
+    - export GRADLE_USER_HOME="$CI_PROJECT_DIR/.gradle-home"
+    - export KONAN_USER_HOME="$CI_PROJECT_DIR/.konan"
+
 variables:
-  # disable the Gradle daemon for Continuous Integration servers
-  GRADLE_OPTS: "-Dorg.gradle.daemon=false"
+  GRADLE_OPTS: -Dorg.gradle.daemon=false
+  GIT_DEPTH: "1"
 
-stages:
-  - build
-  - test
-  - publish
+cache:
+  key: gradle-$CI_COMMIT_REF_SLUG
+  paths:
+    - .gradle-home/
+    - .konan/
+    - .gradle/ # the configuration-cache store: a fresh GIT_DEPTH=1 checkout replans the build without it
 
-build:linux:jdk21:
-  image: eclipse-temurin:21-jdk
-  stage: build
+# THE quality gate: spotless, detekt, tapmoc, coverage floors, changelogCheck, jvmTest, strict Dokka —
+# for the library AND the treasuremap-daflkt adapter (both are gated on every run).
+# -Pbench brings the opt-in :benchmarks module's own spotless/detekt with it (no engine jars, cheap).
+gate:
+  stage: verify
   script:
-    # the Kotlin/Native toolchain downloads itself into the cached .konan
-    - export KONAN_USER_HOME="$CI_PROJECT_DIR/.konan"
-    # create the library packages for distribution
-    - ./gradlew --build-cache assemble
-    - mkdir libs
-    - cp rhea/build/libs/*.jar rhea-coroutines/build/libs/*.jar libs/
-    # create checksum file to make sure we're distributing the right thing
-    - cd libs
-    - md5sum *.jar > checksums.txt
+    - ./gradlew gate -Pbench
   artifacts:
-    name: "$CI_COMMIT_REF_NAME-snapshot"
+    when: always # the reports are exactly what you want to see when the gate fails
     paths:
-      - libs
+      - treasuremap/build/reports/tests/
+      - treasuremap/build/reports/kover/
+      - treasuremap/build/reports/detekt/
     expire_in: 1 week
-  cache:
-    key: "$CI_COMMIT_REF_NAME"
-    policy: push
-    paths:
-      - build
-      - rhea/build
-      - rhea-coroutines/build
-      - .gradle
-      - .konan
 
-test:linux:jdk21:
-  image: eclipse-temurin:21-jdk
-  stage: test
-  script:
-    # the JVM suite, the host-native suite and the coverage gate in one
-    # job; the warnings are errors. allTests is safe in the minimal
-    # image: the targets are the JVM and the four natives
-    - export KONAN_USER_HOME="$CI_PROJECT_DIR/.konan"
-    - ./gradlew allTests koverVerify -PwarningsAsErrors=true
-  artifacts:
-    name: "$CI_COMMIT_REF_NAME-reports"
-    paths:
-      - build/reports
-    expire_in: 1 week
-  cache:
-    key: "$CI_COMMIT_REF_NAME"
-    policy: pull
-    paths:
-      - build
-      - rhea/build
-      - rhea-coroutines/build
-      - .gradle
-      - .konan
-
+# The Linux targets: the common suite on the JVM and on Kotlin/Native (the toolchain
+# downloads itself into the cached .konan), plus a compile smoke of every remaining Kotlin/Native
+# target — all six cross-compile from a Linux runner (the toolchain ships their syslibs; no Apple
+# or Windows machine needed), so a target that stops compiling fails CI instead of surfacing at
+# publish time or in a user's report. The suites for the cross targets still run only where a
+# matching host exists (README's target-status table).
 targets:
-  image: eclipse-temurin:21-jdk
-  stage: test
-  # the KMP matrix: the runnable suites ran above; the remaining
-  # Kotlin/Native targets get a compile smoke — real runs need
-  # matching hosts
+  stage: verify
   script:
-    - export KONAN_USER_HOME="$CI_PROJECT_DIR/.konan"
-    - ./gradlew compileTestKotlinLinuxArm64 compileTestKotlinMacosArm64 compileTestKotlinMingwX64
-  cache:
-    key: "$CI_COMMIT_REF_NAME"
-    policy: pull-push
-    paths:
-      - build
-      - rhea/build
-      - rhea-coroutines/build
-      - .gradle
-      - .konan
-
-test:detekt:
-  image: eclipse-temurin:21-jdk
-  stage: test
-  script:
-    - ./gradlew detekt
-  cache:
-    key: "$CI_COMMIT_REF_NAME"
-    policy: pull
-    paths:
-      - build
-      - rhea/build
-      - rhea-coroutines/build
-      - .gradle
-
-test:spotless:
-  image: eclipse-temurin:21-jdk
-  stage: test
-  script:
-    # `spotlessCheck` fails on any unformatted file without rewriting it;
-    # the changelog gate rides along — both are source-hygiene lints
-    - ./gradlew spotlessCheck changelogCheck
-  cache:
-    key: "$CI_COMMIT_REF_NAME"
-    policy: pull
-    paths:
-      - build
-      - rhea/build
-      - rhea-coroutines/build
-      - .gradle
-
-test:docs:
-  image: eclipse-temurin:21-jdk
-  stage: test
-  script:
-    # the Dokka gate: reportUndocumented + failOnWarning — the KDoc's
-    # own enforcement (a missing document or a broken link fails the job)
-    - ./gradlew dokkaGenerateHtml
+    - ./gradlew :treasuremap:jvmTest :treasuremap:linuxX64Test
+    - ./gradlew :treasuremap:compileTestKotlinLinuxArm64 :treasuremap:compileTestKotlinMacosArm64 :treasuremap:compileTestKotlinIosArm64 :treasuremap:compileTestKotlinIosSimulatorArm64 :treasuremap:compileTestKotlinMingwX64
   artifacts:
+    when: always
     paths:
-      - build/dokka
-      - rhea/build/dokka
-      - rhea-coroutines/build/dokka
+      - build/reports/tests/
     expire_in: 1 week
-  cache:
-    key: "$CI_COMMIT_REF_NAME"
-    policy: pull
-    paths:
-      - build
-      - rhea/build
-      - rhea-coroutines/build
-      - .gradle
 
-test:dependencyupdates:
-  image: eclipse-temurin:21-jdk
-  stage: test
-  script:
-    - ./gradlew --no-parallel dependencyUpdates
-
-publish:gitlab-snapshot:
-  image: eclipse-temurin:21-jdk
+# Publishing goes to the Island of TeX GitLab package registry (build.gradle.kts holds the
+# project ID) and needs the job token. TWO jobs, the daflkt pattern: pushes to main keep
+# the registry's SNAPSHOT view fresh (the build nerfs every version to -SNAPSHOT unless
+# -Prelease=true); a v* tag publishes the release itself, armed with -Prelease=true so
+# the artifacts carry exactly the tag's version. NO `when: always`: both jobs inherit the
+# default on_success, so a failed verify-stage job (the gate, the targets) is a HARD
+# dependency — a red pipeline never publishes.
+publish:snapshot:
   stage: publish
   script:
     - ./gradlew publish -PjobToken=$CI_JOB_TOKEN
-  cache:
-    key: "$CI_COMMIT_REF_NAME"
-    policy: push
-    paths:
-      - build
-      - rhea/build
-      - rhea-coroutines/build
-      - .gradle
   rules:
     - if: '$CI_COMMIT_REF_NAME == "main"'
-      when: always
-    - when: never
 
-publish:gitlab:
-  image: eclipse-temurin:21-jdk
+publish:release:
   stage: publish
   script:
     - ./gradlew publish -Prelease=true -PjobToken=$CI_JOB_TOKEN
-  cache:
-    key: "$CI_COMMIT_REF_NAME"
-    policy: push
-    paths:
-      - build
-      - rhea/build
-      - rhea-coroutines/build
-      - .gradle
   rules:
-    - if: '$CI_COMMIT_TAG != null'
-      when: always
-    - when: never
+    - if: '$CI_COMMIT_TAG =~ /^v/'

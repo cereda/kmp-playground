@@ -1,23 +1,39 @@
 // SPDX-License-Identifier: BSD-3-Clause
+pluginManagement {
+    repositories {
+        gradlePluginPortal()
+        mavenCentral()
+        google()
+    }
+}
 dependencyResolutionManagement {
     repositories {
         mavenCentral()
+        // Needed by treasuremap-daflkt: daflkt is not on Maven Central — mavenLocal carries the
+        // development version, the Island of TeX GitLab registry the published one.
+        mavenLocal()
+        maven("https://gitlab.com/api/v4/projects/23253614/packages/maven")
     }
 }
+rootProject.name = "treasuremap"
 
-rootProject.name = "rhea-build"
+// The library module: always on (it is the published artifact).
+include(":treasuremap")
 
-// the family: the runner itself and its coroutines face (the
-// artifacts org.islandoftex:rhea and org.islandoftex:rhea-coroutines)
-include("rhea")
-include("rhea-coroutines")
+// The benchmark harness is opt-in so it can never affect the normal build:  ./gradlew -Pbench :benchmarks:jvmRun
+// The comparison with other databases (RocksDB, SQLite, MVStore) is opt-in too, and needs the harness for its data generators:
+//   ./gradlew -Pcompare :benchmarks-compare:jvmRun
+val benchRequested = providers.gradleProperty("bench").isPresent
+val compareRequested = providers.gradleProperty("compare").isPresent
+if (benchRequested || compareRequested) {
+    include(":benchmarks")
+}
+if (compareRequested) {
+    include(":benchmarks-compare")
+}
 
-// the wrapper: the bed's guest (the artifact
-// org.islandoftex:wayfinder) — it rides the runner's source, so the
-// unpublished rhea's own fixes are the ones under proof
-include("wayfinder")
-
-// the directories: the bed's guest (the artifact
-// org.islandoftex:homeport) — the platform's own faces, proven on
-// every lane
-include("homeport")
+// The daflkt query-language adapter is part of the project: always on. It binds DaFLKt
+// (org.islandoftex:daflkt — not on Maven Central: it resolves from mavenLocal for the development
+// version and the Island of TeX GitLab registry once published; the version lives in the catalog,
+// pinned via treasuremap.pinned).
+include(":treasuremap-daflkt")

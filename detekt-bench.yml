@@ -1,0 +1,44 @@
+# Layered ON TOP of detekt-config.yml by the opt-in bench modules (:benchmarks and :benchmarks-compare; the
+# Gradle detekt extension merges later files over earlier ones). The benchmark sources are scenario harnesses,
+# long and numeric by nature, so the complexity ratchets that fit the library's facades are relaxed here and
+# the rules a measuring harness must be exempt from are turned off. Everything else (style, naming, exceptions,
+# coroutines, potential bugs) stays at the library's own rules.
+complexity:
+  CyclomaticComplexMethod:
+    active: true
+    threshold: 30
+    ignoreSingleWhenExpression: false
+    ignoreSimpleWhenEntries: false
+  LargeClass:
+    active: true
+    threshold: 2000
+  LongMethod:
+    active: true
+    threshold: 260
+  LongParameterList:
+    active: true
+    functionThreshold: 7
+    constructorThreshold: 20 # the bench config carries every CLI knob
+    ignoreDefaultParameters: false
+    ignoreDataClasses: true
+    ignoreAnnotatedParameter: []
+  TooManyFunctions:
+    active: true
+    excludes: ['**/test/**', '**/androidTest/**', '**/commonTest/**', '**/jvmTest/**']
+    thresholdInFiles: 40
+    thresholdInClasses: 120
+    thresholdInInterfaces: 40
+    thresholdInObjects: 40
+    thresholdInEnums: 40
+    ignoreDeprecated: false
+    ignorePrivate: false
+    ignoreOverridden: false
+    ignoreAnnotatedFunctions: []
+potential-bugs:
+  # the heap reporter forces a GC on purpose: measuring heap after one IS the feature
+  ExplicitGarbageCollectionCall:
+    active: false
+style:
+  # a benchmark IS numbers: the scenario sizes and percentiles stay inline, named constants would only hide them
+  MagicNumber:
+    active: false

@@ -1,4 +1,26 @@
 # SPDX-License-Identifier: BSD-3-Clause
+# TreasureMap's OS matrix: the library's suites on the machines that can run
+# them. This repository is a disposable CI bed (the kmp-playground): the
+# library's own source rides here — a copy of the GitLab repository, refreshed
+# by tools/sync-from-gitlab.sh — and the lanes below run the library's suites
+# on the hosts GitLab's Linux-only runners cannot provide.
+#
+# The lanes:
+#   - linux-x64: the JVM and the Linux suites, plus the node suites (those are
+#     the library's own gap: the GitLab image carries no Node, so they only
+#     ever ran locally, by hand)
+#   - linux-arm64 (hardware): the JVM suite alone on the real ARM silicon —
+#     Kotlin/Native has no aarch64 host, so nothing native can even be
+#     compiled there
+#   - linux-arm64 (emulated): the native ARM64 suite, cross-linked on the x64
+#     lane and run under the qemu the Kotlin/Native toolchain itself brings
+#   - macos-arm64: the JVM and the macOS suites (the macOS native suite never
+#     ran anywhere: it only cross-compiled)
+#   - windows-x64: the JVM and the Win32 suites (the same, and the mingw
+#     shared-access shim never executed either)
+#   - browser: the browser suites, where a real Chromium exists
+#   - gate: the library's own gate (the formatting, the analysis, the docs and
+#     the coverage floors) on the x64 lane
 name: OS matrix
 
 on:
@@ -17,34 +39,27 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # the x64 Linux host: the JVM and the Linux suites, the
-          # foreign targets' compile smoke
+          # the x64 Linux host: the JVM and the Linux suites, the node suites
+          # alike (Node rides the runner's own image)
           - name: linux-x64
             os: ubuntu-latest
-            suites: allTests koverVerify -PwarningsAsErrors=true
-            compile: compileTestKotlinMacosArm64 compileTestKotlinMingwX64
-          # the ARM64 Linux host: Kotlin/Native has no aarch64 host, so
-          # the JVM suite alone rides the real hardware (the native
-          # ARM64 suites ride the emulator, in the job below)
+            suites: :treasuremap:jvmTest :treasuremap:linuxX64Test :treasuremap:jsNodeTest :treasuremap:wasmJsNodeTest
+          # the ARM64 Linux host: Kotlin/Native has no aarch64 host, so the JVM
+          # suite alone rides the real hardware (the native ARM64 suites ride
+          # the emulator, in the job below)
           - name: linux-arm64 (JVM only)
             os: ubuntu-24.04-arm
-            suites: jvmTest
-            compile: ""
-          # the Apple Silicon host: the JVM and the macOS suites, the
-          # foreign targets' compile smoke
+            suites: :treasuremap:jvmTest
+          # the Apple Silicon host: the JVM and the macOS suites
           - name: macos-arm64
             os: macos-latest
-            suites: allTests
-            compile: compileTestKotlinLinuxX64 compileTestKotlinLinuxArm64 compileTestKotlinMingwX64
-          # the Windows host: the native suite and the JVM suite
-          # alike (the JVM tier's proofs carry the shell's own on the
-          # POSIX hosts and the tier's own child on every host — the
-          # mirror rides here, the shell's proofs stand down), the
-          # foreign targets' compile smoke
+            suites: :treasuremap:jvmTest :treasuremap:macosArm64Test
+          # the Windows host: the native suite and the JVM suite alike (the
+          # JVM tier's proofs carry the shell's own on the POSIX hosts and the
+          # tier's own child on every host)
           - name: windows-x64
             os: windows-latest
-            suites: allTests
-            compile: compileTestKotlinLinuxX64 compileTestKotlinLinuxArm64 compileTestKotlinMacosArm64
+            suites: :treasuremap:jvmTest :treasuremap:mingwX64Test
     steps:
       - name: Check out
         uses: actions/checkout@v7
@@ -70,11 +85,6 @@ jobs:
         shell: bash
         run: ./gradlew ${{ matrix.suites }} --stacktrace
 
-      - name: Compile the other targets
-        if: matrix.compile != ''
-        shell: bash
-        run: ./gradlew ${{ matrix.compile }} --stacktrace
-
       # the reports ride the failure: the native suite's own message
       # and its frames live in the XML, and the Gradle task's
       # rendering drops both
@@ -84,123 +94,8 @@ jobs:
         with:
           name: reports-${{ matrix.name }}
           path: |
-            rhea/build/test-results/**
-            rhea/build/reports/tests/**
-            wayfinder/build/test-results/**
-            wayfinder/build/reports/tests/**
-            homeport/build/test-results/**
-            homeport/build/reports/tests/**
-          if-no-files-found: ignore
-
-  stress-windows:
-    name: windows-x64 (stress)
-    runs-on: windows-latest
-    needs: [test]
-    # the stress rides on demand (the workflow's own dispatch) or
-    # when the matrix's Windows lane failed: the flake's pace needs
-    # the repetition, and the matrix itself stays a clean gate
-    if: ${{ always() && (github.event_name == 'workflow_dispatch' || needs.test.result == 'failure') }}
-    steps:
-      - name: Check out
-        uses: actions/checkout@v7
-
-      - name: Set up Java
-        uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: 21
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v6
-
-      - name: Cache the Kotlin/Native toolchain
-        uses: actions/cache@v6
-        with:
-          path: ~/.konan
-          key: konan-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('gradle/libs.versions.toml') }}
-          restore-keys: |
-            konan-${{ runner.os }}-${{ runner.arch }}-
-
-      # the binary rides alone: the Gradle task's rendering loses the
-      # native failure's message and its frames, and the runner's own
-      # logger speaks both
-      - name: Link the Win32 suite
-        shell: bash
-        run: ./gradlew linkDebugTestMingwX64 --stacktrace
-
-      - name: The Win32 binary's own place
-        shell: bash
-        run: find rhea/build/bin -type f \( -name 'test.kexe' -o -name 'test.exe' \) | head -5
-
-      # the binary's own place, once and for all: every step rides
-      # the same path
-      - name: The binary's name
-        shell: bash
-        run: |
-          binary=$(find rhea/build/bin -type f \( -name 'test.kexe' -o -name 'test.exe' \) | head -1)
-          echo "BINARY=$binary" >> "$GITHUB_ENV"
-          echo "the binary: $binary"
-
-      - name: The whole binary, again and again
-        shell: bash
-        run: |
-          for i in $(seq 1 20); do
-            echo "== the whole binary, iteration $i"
-            "$BINARY" || { echo "the whole binary failed at iteration $i"; exit 1; }
-          done
-
-      # the flake's own proof: the findstr conversation, hammered
-      - name: The one proof, again and again
-        shell: bash
-        run: |
-          "$BINARY" --ktest_filter='*converses with findstr*' --ktest_repeat=2000
-
-      # the session suite, without the ladder (the ladder's own
-      # minute would make the suite's hammer unbearably slow)
-      - name: The session suite, again and again
-        shell: bash
-        run: |
-          "$BINARY" --ktest_filter='*RheaWindowsSessionTest*-*ladder*' --ktest_repeat=200
-
-      # the session's verdict: the child's own exit number, hammered
-      - name: The verdict proof, again and again
-        shell: bash
-        run: |
-          "$BINARY" --ktest_filter='*RheaWindowsSessionVerdictTest*' --ktest_repeat=500
-
-      # the ladder alone: the timeout's own minute, five times over
-      - name: The ladder, again and again
-        shell: bash
-        run: |
-          "$BINARY" --ktest_filter='*ladder*' --ktest_repeat=5
-
-      # the tiers suite: the run path's own face (the crash's
-      # neighborhood)
-      - name: The tiers suite, again and again
-        shell: bash
-        run: |
-          "$BINARY" --ktest_filter='*RheaWindowsTiersSmokeTest*' --ktest_repeat=15
-
-      - name: The lane, again and again
-        shell: bash
-        run: |
-          for i in $(seq 1 5); do
-            echo "== the lane, iteration $i"
-            ./gradlew :rhea:mingwX64Test --rerun --stacktrace || { echo "the lane failed at iteration $i"; exit 1; }
-          done
-
-      - name: The reports
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: reports-windows-stress
-          path: |
-            rhea/build/test-results/**
-            rhea/build/reports/tests/**
-            wayfinder/build/test-results/**
-            wayfinder/build/reports/tests/**
-            homeport/build/test-results/**
-            homeport/build/reports/tests/**
+            treasuremap/build/test-results/**
+            treasuremap/build/reports/tests/**
           if-no-files-found: ignore
 
   arm:
@@ -227,7 +122,7 @@ jobs:
           restore-keys: |
             konan-${{ runner.os }}-${{ runner.arch }}-
 
-      - name: Link the ARM64 suites
+      - name: Link the ARM64 suite
         shell: bash
         run: ./gradlew linkDebugTestLinuxArm64 --stacktrace
 
@@ -240,9 +135,41 @@ jobs:
         run: |
           qemu=$(echo ~/.konan/dependencies/qemu-aarch64-static-*/qemu-aarch64)
           sysroot=$(echo ~/.konan/dependencies/aarch64-unknown-linux-gnu-gcc-*/aarch64-unknown-linux-gnu/sysroot)
-          "$qemu" -L "$sysroot" ./rhea/build/bin/linuxArm64/debugTest/test.kexe
-          "$qemu" -L "$sysroot" ./rhea-coroutines/build/bin/linuxArm64/debugTest/test.kexe
-          "$qemu" -L "$sysroot" ./homeport/build/bin/linuxArm64/debugTest/test.kexe
+          "$qemu" -L "$sysroot" ./treasuremap/build/bin/linuxArm64/debugTest/test.kexe
+
+  browser:
+    name: browser (Chromium)
+    runs-on: ubuntu-latest
+    env:
+      # the runner's Chromium is a plain Chrome; the launcher finds it by
+      # its own path when the environment does not say where it is
+      CHROME_BIN: /usr/bin/google-chrome
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Run the browser suites
+        shell: bash
+        run: ./gradlew :treasuremap:jsBrowserTest :treasuremap:wasmJsBrowserTest -Pbrowser --stacktrace
+
+      - name: The reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reports-browser
+          path: |
+            treasuremap/build/test-results/**
+            treasuremap/build/reports/tests/**
+          if-no-files-found: ignore
 
   gate:
     name: the house gate
@@ -261,8 +188,16 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
 
+      - name: Cache the Kotlin/Native toolchain
+        uses: actions/cache@v6
+        with:
+          path: ~/.konan
+          key: konan-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: |
+            konan-${{ runner.os }}-${{ runner.arch }}-
+
       # the lints and the docs: the formatting, the analysis, the
       # changelog's own shape and the KDoc's completeness
       - name: The lints
         shell: bash
-        run: ./gradlew spotlessCheck detekt changelogCheck dokkaGenerateHtml -PwarningsAsErrors=true
+        run: ./gradlew gate -Pbench --stacktrace

@@ -1,6 +1,9 @@
-.gradle/
 build/
-konan/
+.gradle/
+.kotlin/
 .konan/
-*.iml
 .idea/
+*.iml
+local.properties
+bench-results/
+payload/
