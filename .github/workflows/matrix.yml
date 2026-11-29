@@ -85,11 +85,11 @@ jobs:
         shell: bash
         run: ./gradlew ${{ matrix.suites }} --stacktrace
 
-      # the reports ride the failure: the native suite's own message
+      # the reports ride the run: the native suite's own message
       # and its frames live in the XML, and the Gradle task's
       # rendering drops both
       - name: The reports
-        if: failure()
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: reports-${{ matrix.name }}
@@ -162,7 +162,7 @@ jobs:
         run: ./gradlew :treasuremap:jsBrowserTest :treasuremap:wasmJsBrowserTest -Pbrowser --stacktrace
 
       - name: The reports
-        if: failure()
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: reports-browser
