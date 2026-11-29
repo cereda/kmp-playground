@@ -179,4 +179,12 @@ class AppHomeTest {
         assertFailsWith<IllegalArgumentException> { Homeport.app("acme", "  ") }
         assertFailsWith<IllegalArgumentException> { Homeport.app("acme", "") }
     }
+
+    @Test
+    fun `the namespace can be named`() {
+        val named = Homeport.app("acme", namespace = "IoT")
+        val positional = Homeport.app("acme", "IoT")
+        assertEquals("IoT", named.namespace)
+        assertEquals(positional.namespace, named.namespace)
+    }
 }
