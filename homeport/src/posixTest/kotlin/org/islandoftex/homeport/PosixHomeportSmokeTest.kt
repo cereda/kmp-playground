@@ -2,6 +2,7 @@
 package org.islandoftex.homeport
 
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -10,6 +11,12 @@ import kotlin.test.assertTrue
  * home's own face is the one the XDG layout builds upon.
  */
 class PosixHomeportSmokeTest {
+    /**
+     * The environment's own reading: the variables the tier itself
+     * reads.
+     */
+    private val environment = systemEnvironment()
+
     @Test
     fun `the host's home answers`() {
         assertNotNull(Homeport.home)
@@ -21,20 +28,22 @@ class PosixHomeportSmokeTest {
     }
 
     @Test
-    fun `the home's dot-directories answer`() {
-        val home = Homeport.home
-        val config = Homeport.config
-        assertTrue(home == null || config == null || config.startsWith(home), "the config: $config")
+    fun `the home answers the environment's own`() {
+        assertEquals(assertNotNull(environment.read("HOME")), Homeport.home)
+    }
+
+    @Test
+    fun `every face lives under the home`() {
+        val home = assertNotNull(environment.read("HOME"))
+        for (face in listOf(Homeport.config, Homeport.data, Homeport.cache, Homeport.state)) {
+            assertTrue(face == null || face.startsWith(home), "the face: $face")
+        }
     }
 
     @Test
     fun `the house sits under the host's own base`() {
-        val base = Homeport.config
-        val house = Homeport.app("smoke")
-        val config = house.config
-        assertTrue(
-            base == null || config == null || config.startsWith(base),
-            "the house: $config",
-        )
+        val base = assertNotNull(Homeport.config)
+        assertEquals("$base/acme", Homeport.app("acme").config)
+        assertEquals("$base/IoT/acme", Homeport.app("acme", "IoT").config)
     }
 }
