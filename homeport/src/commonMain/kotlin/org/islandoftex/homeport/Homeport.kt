@@ -55,7 +55,9 @@ public object Homeport {
 
     /**
      * The platform's own path separator: the slash on the
-     * unix-likes, the backslash on Windows.
+     * unix-likes, the backslash on Windows. It is the platform's own
+     * spelling, the one its path grammar and its file APIs are
+     * described in.
      */
     public val separator: String get() = platformSeparator()
 
