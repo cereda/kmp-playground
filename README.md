@@ -389,16 +389,6 @@ on an in-memory file system, and single-threaded targets interleave instead of r
 | Windows (mingw) | The full common suite passes on a real Windows host (`mingwX64Test` on NTFS): the common suites on the fake file system plus the mingw-only suite that certifies the Windows sharing shim end to end. |
 | iOS | Compiles from the same common sources (cross-compiled on every CI run and by `scripts/test-all.sh`); the test suite itself has never been run on it — it needs a device or a simulator. |
 
-**Where the suites run.** The GitLab pipeline is the gate and the publisher: it runs the quality gate
-and the JVM and Linux x64 suites on a Linux runner, and cross-compiles every other Kotlin/Native target
-so a target that stops compiling fails CI instead of surfacing at publish time. The rest of the matrix
-runs on the [kmp-playground](https://github.com/cereda/kmp-playground) bed, on the machines GitLab's
-Linux-only runners cannot provide: an Apple Silicon host (the macOS suite), a Windows host (the Win32
-suite), a real ARM64 host (the JVM suite, since Kotlin/Native has no aarch64 host) and an emulated
-ARM64 host (the native ARM64 suite, under the toolchain's own qemu). The node and browser suites run
-there too — GitLab's image carries no Node and no Chromium, so those suites used to run only locally,
-by hand. Every lane is free (the bed is a public repository) and the lanes' reports ride their runs.
-
 The declared targets, and what each one is:
 
 | Target | Gradle task | Storage backend | Notes |
