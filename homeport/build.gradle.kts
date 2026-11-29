@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 @file:OptIn(ExperimentalKotlinGradlePluginApi::class)
 
-import org.gradle.api.tasks.testing.Test
+import org.gradle.api.tasks.testing.AbstractTestTask
 import org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi
 
 plugins {
@@ -87,9 +87,9 @@ kotlin {
     }
 }
 
-// the JVM's suite: the standard streams, so the answers the bed's
-// own test prints reach the lane's log
-tasks.named<Test>("jvmTest") {
+// the suites' own streams: the answers the bed's own test prints
+// reach the lane's log, on the JVM and on the natives alike
+tasks.withType<AbstractTestTask>().configureEach {
     testLogging {
         showStandardStreams = true
     }
