@@ -12,7 +12,7 @@ import kotlin.test.assertTrue
 class WindowsHomeportSmokeTest {
     @Test
     fun `the host's home answers`() {
-        assertNotNull(Homeport.homeDirectory)
+        assertNotNull(Homeport.home)
     }
 
     @Test
@@ -22,8 +22,26 @@ class WindowsHomeportSmokeTest {
 
     @Test
     fun `the roaming and the local variables answer`() {
-        val data = Homeport.dataDirectory
-        val local = Homeport.dataLocalDirectory
-        assertTrue(data == null || local == null || data.isNotEmpty())
+        val config = Homeport.config
+        val data = Homeport.data
+        assertTrue(config == null || data == null || config.isNotEmpty())
+    }
+
+    @Test
+    fun `the house sits under the local variable`() {
+        val base = Homeport.data
+        val house = Homeport.app("smoke")
+        val data = house.data
+        assertTrue(
+            base == null || data == null || data.startsWith(base),
+            "the house: $data",
+        )
+    }
+
+    @Test
+    fun `the house's cache lives in its own folder`() {
+        val house = Homeport.app("smoke")
+        val cache = house.cache
+        assertTrue(cache == null || cache.endsWith("\\Cache"), "the cache: $cache")
     }
 }

@@ -12,7 +12,7 @@ import kotlin.test.assertTrue
 class LinuxHomeportSmokeTest {
     @Test
     fun `the host's home answers`() {
-        assertNotNull(Homeport.homeDirectory)
+        assertNotNull(Homeport.home)
     }
 
     @Test
@@ -22,9 +22,20 @@ class LinuxHomeportSmokeTest {
 
     @Test
     fun `the XDG's own directories answer`() {
-        val config = Homeport.configDirectory
-        val cache = Homeport.cacheDirectory
+        val config = Homeport.config
+        val cache = Homeport.cache
         assertTrue(config == null || config.isNotEmpty())
         assertTrue(cache == null || cache.isNotEmpty())
+    }
+
+    @Test
+    fun `the house sits under the XDG's own base`() {
+        val base = Homeport.cache
+        val house = Homeport.app("smoke")
+        val cache = house.cache
+        assertTrue(
+            base == null || cache == null || cache.startsWith(base),
+            "the house: $cache",
+        )
     }
 }

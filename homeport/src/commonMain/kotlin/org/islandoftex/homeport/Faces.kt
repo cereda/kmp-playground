@@ -2,24 +2,62 @@
 package org.islandoftex.homeport
 
 /**
- * The faces' own bundle: the home directory and the five beside it,
+ * One face's own shape: the base directory the platform keeps that
+ * purpose in, and the subdirectory the platform's own layout tucks
+ * under the application's own folder (Windows keeps its cache and
+ * its state in one folder of their own).
+ *
+ * @property base the platform's own base directory
+ * @property subdirectory the platform's own subdirectory, when the
+ * layout has one
+ */
+internal class Face(
+    val base: String?,
+    val subdirectory: String = "",
+) {
+    /**
+     * The application's own face: the base, the namespace's folder
+     * (when there is one), the application's own name and the
+     * platform's own subdirectory.
+     *
+     * @param separator the path separator the layout spells with
+     * @param namespace the vendor's own folder, when there is one
+     * @param name the application's own name
+     * @return the application's own face; null when the platform
+     * cannot speak the base
+     */
+    fun appPath(
+        separator: String,
+        namespace: String?,
+        name: String,
+    ): String? {
+        val root = base ?: return null
+        val vendor = namespace.orEmpty()
+        return if (subdirectory.isEmpty()) {
+            join(separator, root, vendor, name)
+        } else {
+            join(separator, root, vendor, name, subdirectory)
+        }
+    }
+}
+
+/**
+ * The faces' own bundle: the home directory and the four beside it,
  * read from one environment snapshot (the faces agree — they speak
  * the same moment).
  *
  * @property home the user's home directory
- * @property config the configuration's directory
- * @property data the data's directory (the roaming kind on Windows)
- * @property dataLocal the data's directory (the machine's own kind)
- * @property cache the cache's directory
- * @property state the state's directory
+ * @property config the configuration's face
+ * @property data the data's face
+ * @property cache the cache's face
+ * @property state the state's face
  */
 internal class Faces(
     val home: String?,
-    val config: String?,
-    val data: String?,
-    val dataLocal: String?,
-    val cache: String?,
-    val state: String?,
+    val config: Face,
+    val data: Face,
+    val cache: Face,
+    val state: Face,
 )
 
 /**
@@ -35,7 +73,7 @@ internal expect fun systemEnvironment(): EnvironmentReader
 internal expect fun platformSeparator(): String
 
 /**
- * The platform's own faces: the home and the five beside it, as the
+ * The platform's own faces: the home and the four beside it, as the
  * platform spells them.
  */
 internal expect fun readFaces(environment: EnvironmentReader): Faces
@@ -54,11 +92,10 @@ internal fun xdgFaces(
     val home = environment.override("HOME")
     return Faces(
         home = home,
-        config = environment.override("XDG_CONFIG_HOME") ?: home?.let { join(separator, it, ".config") },
-        data = environment.override("XDG_DATA_HOME") ?: home?.let { join(separator, it, ".local", "share") },
-        dataLocal = environment.override("XDG_DATA_HOME") ?: home?.let { join(separator, it, ".local", "share") },
-        cache = environment.override("XDG_CACHE_HOME") ?: home?.let { join(separator, it, ".cache") },
-        state = environment.override("XDG_STATE_HOME") ?: home?.let { join(separator, it, ".local", "state") },
+        config = Face(environment.override("XDG_CONFIG_HOME") ?: home?.let { join(separator, it, ".config") }),
+        data = Face(environment.override("XDG_DATA_HOME") ?: home?.let { join(separator, it, ".local", "share") }),
+        cache = Face(environment.override("XDG_CACHE_HOME") ?: home?.let { join(separator, it, ".cache") }),
+        state = Face(environment.override("XDG_STATE_HOME") ?: home?.let { join(separator, it, ".local", "state") }),
     )
 }
 
@@ -72,23 +109,20 @@ internal fun appleFaces(
     separator: String,
 ): Faces {
     val home = environment.override("HOME")
-    val preferences = home?.let { join(separator, it, "Library", "Preferences") }
-    val support = home?.let { join(separator, it, "Library", "Application Support") }
-    val caches = home?.let { join(separator, it, "Library", "Caches") }
-    val saved = home?.let { join(separator, it, "Library", "Saved Application State") }
     return Faces(
         home = home,
-        config = preferences,
-        data = support,
-        dataLocal = support,
-        cache = caches,
-        state = saved,
+        config = Face(home?.let { join(separator, it, "Library", "Preferences") }),
+        data = Face(home?.let { join(separator, it, "Library", "Application Support") }),
+        cache = Face(home?.let { join(separator, it, "Library", "Caches") }),
+        state = Face(home?.let { join(separator, it, "Library", "Saved Application State") }),
     )
 }
 
 /**
- * The Windows layout's own faces: the roaming and the local
- * variables, with the home's own two spellings as the fallback.
+ * The Windows layout's own faces: the roaming variable keeps the
+ * configuration, the local one keeps the data, the cache and the
+ * state — the last two in a subdirectory of the application's own
+ * folder, for Windows keeps them all in one place.
  */
 internal fun windowsFaces(environment: EnvironmentReader): Faces {
     val home =
@@ -100,11 +134,10 @@ internal fun windowsFaces(environment: EnvironmentReader): Faces {
     val local = environment.override("LOCALAPPDATA")
     return Faces(
         home = home,
-        config = roaming,
-        data = roaming,
-        dataLocal = local,
-        cache = local,
-        state = local,
+        config = Face(roaming),
+        data = Face(local),
+        cache = Face(local, "Cache"),
+        state = Face(local, "State"),
     )
 }
 

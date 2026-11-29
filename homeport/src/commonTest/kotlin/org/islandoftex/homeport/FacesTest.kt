@@ -34,11 +34,10 @@ class FacesTest {
                 "/",
             )
         assertEquals("/home/user", faces.home)
-        assertEquals("/xdg/config", faces.config)
-        assertEquals("/xdg/data", faces.data)
-        assertEquals("/xdg/data", faces.dataLocal)
-        assertEquals("/xdg/cache", faces.cache)
-        assertEquals("/xdg/state", faces.state)
+        assertEquals("/xdg/config", faces.config.base)
+        assertEquals("/xdg/data", faces.data.base)
+        assertEquals("/xdg/cache", faces.cache.base)
+        assertEquals("/xdg/state", faces.state.base)
     }
 
     @Test
@@ -49,11 +48,10 @@ class FacesTest {
                 "/",
             )
         assertEquals("/home/user", faces.home)
-        assertEquals("/home/user/.config", faces.config)
-        assertEquals("/home/user/.local/share", faces.data)
-        assertEquals("/home/user/.local/share", faces.dataLocal)
-        assertEquals("/home/user/.cache", faces.cache)
-        assertEquals("/home/user/.local/state", faces.state)
+        assertEquals("/home/user/.config", faces.config.base)
+        assertEquals("/home/user/.local/share", faces.data.base)
+        assertEquals("/home/user/.cache", faces.cache.base)
+        assertEquals("/home/user/.local/state", faces.state.base)
     }
 
     @Test
@@ -67,8 +65,8 @@ class FacesTest {
                 ),
                 "/",
             )
-        assertEquals("/home/user/.config", faces.config)
-        assertEquals("/home/user/.cache", faces.cache)
+        assertEquals("/home/user/.config", faces.config.base)
+        assertEquals("/home/user/.cache", faces.cache.base)
     }
 
     @Test
@@ -79,9 +77,22 @@ class FacesTest {
                 "/",
             )
         assertNull(faces.home)
-        assertNull(faces.config)
-        assertEquals("/xdg/data", faces.data)
-        assertNull(faces.cache)
+        assertNull(faces.config.base)
+        assertEquals("/xdg/data", faces.data.base)
+        assertNull(faces.cache.base)
+    }
+
+    @Test
+    fun `the XDG layout keeps no subdirectory of its own`() {
+        val faces =
+            xdgFaces(
+                environment("HOME" to "/home/user"),
+                "/",
+            )
+        assertEquals("", faces.config.subdirectory)
+        assertEquals("", faces.data.subdirectory)
+        assertEquals("", faces.cache.subdirectory)
+        assertEquals("", faces.state.subdirectory)
     }
 
     @Test
@@ -92,11 +103,21 @@ class FacesTest {
                 "/",
             )
         assertEquals("/Users/user", faces.home)
-        assertEquals("/Users/user/Library/Preferences", faces.config)
-        assertEquals("/Users/user/Library/Application Support", faces.data)
-        assertEquals("/Users/user/Library/Application Support", faces.dataLocal)
-        assertEquals("/Users/user/Library/Caches", faces.cache)
-        assertEquals("/Users/user/Library/Saved Application State", faces.state)
+        assertEquals("/Users/user/Library/Preferences", faces.config.base)
+        assertEquals("/Users/user/Library/Application Support", faces.data.base)
+        assertEquals("/Users/user/Library/Caches", faces.cache.base)
+        assertEquals("/Users/user/Library/Saved Application State", faces.state.base)
+    }
+
+    @Test
+    fun `the Apple layout keeps no subdirectory of its own`() {
+        val faces =
+            appleFaces(
+                environment("HOME" to "/Users/user"),
+                "/",
+            )
+        assertEquals("", faces.cache.subdirectory)
+        assertEquals("", faces.state.subdirectory)
     }
 
     @Test
@@ -110,11 +131,26 @@ class FacesTest {
                 ),
             )
         assertEquals("C:\\Users\\user", faces.home)
-        assertEquals("C:\\Users\\user\\AppData\\Roaming", faces.config)
-        assertEquals("C:\\Users\\user\\AppData\\Roaming", faces.data)
-        assertEquals("C:\\Users\\user\\AppData\\Local", faces.dataLocal)
-        assertEquals("C:\\Users\\user\\AppData\\Local", faces.cache)
-        assertEquals("C:\\Users\\user\\AppData\\Local", faces.state)
+        assertEquals("C:\\Users\\user\\AppData\\Roaming", faces.config.base)
+        assertEquals("C:\\Users\\user\\AppData\\Local", faces.data.base)
+        assertEquals("C:\\Users\\user\\AppData\\Local", faces.cache.base)
+        assertEquals("C:\\Users\\user\\AppData\\Local", faces.state.base)
+    }
+
+    @Test
+    fun `the Windows layout tucks the cache and the state away`() {
+        val faces =
+            windowsFaces(
+                environment(
+                    "USERPROFILE" to "C:\\Users\\user",
+                    "APPDATA" to "C:\\Users\\user\\AppData\\Roaming",
+                    "LOCALAPPDATA" to "C:\\Users\\user\\AppData\\Local",
+                ),
+            )
+        assertEquals("", faces.config.subdirectory)
+        assertEquals("", faces.data.subdirectory)
+        assertEquals("Cache", faces.cache.subdirectory)
+        assertEquals("State", faces.state.subdirectory)
     }
 
     @Test
@@ -128,8 +164,8 @@ class FacesTest {
                 ),
             )
         assertEquals("C:\\Users\\user", faces.home)
-        assertEquals("C:\\Users\\user\\AppData\\Roaming", faces.config)
-        assertNull(faces.dataLocal)
+        assertEquals("C:\\Users\\user\\AppData\\Roaming", faces.config.base)
+        assertNull(faces.data.base)
     }
 
     @Test
@@ -139,7 +175,7 @@ class FacesTest {
                 environment("APPDATA" to "C:\\Users\\user\\AppData\\Roaming"),
             )
         assertNull(faces.home)
-        assertEquals("C:\\Users\\user\\AppData\\Roaming", faces.config)
-        assertNull(faces.cache)
+        assertEquals("C:\\Users\\user\\AppData\\Roaming", faces.config.base)
+        assertNull(faces.cache.base)
     }
 }

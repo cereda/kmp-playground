@@ -12,7 +12,7 @@ import kotlin.test.assertTrue
 class PosixHomeportSmokeTest {
     @Test
     fun `the host's home answers`() {
-        assertNotNull(Homeport.homeDirectory)
+        assertNotNull(Homeport.home)
     }
 
     @Test
@@ -22,8 +22,19 @@ class PosixHomeportSmokeTest {
 
     @Test
     fun `the home's dot-directories answer`() {
-        val home = Homeport.homeDirectory
-        val config = Homeport.configDirectory
+        val home = Homeport.home
+        val config = Homeport.config
         assertTrue(home == null || config == null || config.startsWith(home), "the config: $config")
+    }
+
+    @Test
+    fun `the house sits under the host's own base`() {
+        val base = Homeport.config
+        val house = Homeport.app("smoke")
+        val config = house.config
+        assertTrue(
+            base == null || config == null || config.startsWith(base),
+            "the house: $config",
+        )
     }
 }
