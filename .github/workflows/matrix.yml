@@ -90,7 +90,7 @@ jobs:
       # rendering drops both
       - name: The reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: reports-${{ matrix.name }}
           path: |
@@ -163,7 +163,7 @@ jobs:
 
       - name: The reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: reports-browser
           path: |
