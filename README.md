@@ -382,19 +382,31 @@ on an in-memory file system, and single-threaded targets interleave instead of r
 |---|---|
 | JVM | Full suite passes (current code), including the crash-injection, format-compatibility and real-disk tests. Most benchmark numbers are from here. |
 | Linux native (x64) | Full common suite passes (current code). Benchmarked: see [Performance](#performance). |
+| Linux native (arm64) | The full common suite passes under the emulator the Kotlin/Native toolchain brings (the qemu user-mode interpreter), cross-linked on an x64 Linux host. Kotlin/Native has no aarch64 host, so the native suite cannot be compiled on ARM64 hardware itself. |
 | JS (Node), wasm (Node) | Full common suite passes (current code). |
 | JS (browser), wasm (browser) | Full common suite passes in headless Chrome, on an in-memory file system. A browser has no persistent storage backend yet. |
-| macOS, iOS | Compile from the same common sources (cross-compiled on every CI run and by `scripts/test-all.sh`); the test suite itself has never been run on them. It will run where a matching host exists. |
-| Windows (mingw) | The suite has run on a real Windows machine (`mingwX64Test` on NTFS): the common suites on the fake file system plus the mingw-only suite that certifies the Windows sharing shim end to end. Cross-compiled everywhere else. |
+| macOS | The full common suite passes on a real Apple Silicon host. |
+| Windows (mingw) | The full common suite passes on a real Windows host (`mingwX64Test` on NTFS): the common suites on the fake file system plus the mingw-only suite that certifies the Windows sharing shim end to end. |
+| iOS | Compiles from the same common sources (cross-compiled on every CI run and by `scripts/test-all.sh`); the test suite itself has never been run on it — it needs a device or a simulator. |
+
+**Where the suites run.** The GitLab pipeline is the gate and the publisher: it runs the quality gate
+and the JVM and Linux x64 suites on a Linux runner, and cross-compiles every other Kotlin/Native target
+so a target that stops compiling fails CI instead of surfacing at publish time. The rest of the matrix
+runs on the [kmp-playground](https://github.com/cereda/kmp-playground) bed, on the machines GitLab's
+Linux-only runners cannot provide: an Apple Silicon host (the macOS suite), a Windows host (the Win32
+suite), a real ARM64 host (the JVM suite, since Kotlin/Native has no aarch64 host) and an emulated
+ARM64 host (the native ARM64 suite, under the toolchain's own qemu). The node and browser suites run
+there too — GitLab's image carries no Node and no Chromium, so those suites used to run only locally,
+by hand. Every lane is free (the bed is a public repository) and the lanes' reports ride their runs.
 
 The declared targets, and what each one is:
 
 | Target | Gradle task | Storage backend | Notes |
 |---|---|---|---|
 | JVM | `jvmTest` | real file system, real disk (+ fake/in-memory in tests) | Java 11 bytecode; the crash, group-commit, golden and cross-process suites run here |
-| Linux x64 / arm64 | `linuxX64Test` / cross-compile | real file system | the `linuxX64Test` suite runs on this machine; arm64 cross-compiles |
-| Windows (mingw) | `mingwX64Test` / cross-compile | real file system | `mingwTest` adds the shared-access shim certification |
-| macOS (Apple Silicon) | cross-compile | real file system | only `macosArm64` is declared; no `macosX64` target |
+| Linux x64 / arm64 | `linuxX64Test` / cross-compile | real file system | the `linuxX64Test` suite runs on the Linux runners; the arm64 suite runs under the toolchain's own emulator |
+| Windows (mingw) | `mingwX64Test` | real file system | `mingwTest` adds the shared-access shim certification; the suite runs on the bed's Windows host |
+| macOS (Apple Silicon) | `macosArm64Test` | real file system | only `macosArm64` is declared; no `macosX64` target; the suite runs on the bed's Apple Silicon host |
 | iOS (device + simulator) | cross-compile | real file system | `iosArm64` + `iosSimulatorArm64` only; no `iosX64` |
 | JS | `jsNodeTest` (+ `jsBrowserTest`) | Okio's Node file system (Node); in-memory (browser) | single-threaded: parallelism interleaves |
 | wasmJs | `wasmJsNodeTest` (+ `wasmJsBrowserTest`) | Okio's Node file system (Node); in-memory (browser) | single-threaded: parallelism interleaves |

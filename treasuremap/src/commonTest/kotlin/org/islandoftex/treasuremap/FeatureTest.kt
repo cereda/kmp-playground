@@ -349,7 +349,8 @@ class FeatureTest {
         }
 
     @Test fun portableFileReusesFreedSpace() =
-        runTest {
+        // the budget is generous: the emulated ARM64 lane runs the suite several times slower than native
+        runTest(timeout = 15.minutes) {
             val host = FakeFileSystem()
             val file = "/app.tmap".toPath()
             val d =
@@ -456,10 +457,11 @@ class FeatureTest {
         }
 
     @Test fun backupIsAPortableDatabaseThatReopensCompleteAndSmaller() =
-        runTest(timeout = 5.minutes) {
-            // ten thousand container-committing transactions; native is slow at those
-            // a portable (single-file) source, because portable files never shrink: the backup must.
-            // The dead weight has to dwarf the container's allocation slack, so 4900 of 5000 die.
+        // ten thousand container-committing transactions; native is slow at those
+        // a portable (single-file) source, because portable files never shrink: the backup must.
+        // The dead weight has to dwarf the container's allocation slack, so 4900 of 5000 die.
+        // The budget is generous: the emulated ARM64 lane runs the suite several times slower than native.
+        runTest(timeout = 15.minutes) {
             var d = treasureMap(Storage.file(fs, "/src.tmap".toPath()))
             val c = d.collection<Person>("p")
             c.index("age") { it.age }

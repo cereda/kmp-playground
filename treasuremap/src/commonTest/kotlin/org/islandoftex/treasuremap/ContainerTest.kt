@@ -24,7 +24,8 @@ class ContainerTest {
         }
 
     @Test fun concurrentWritersStress() =
-        runTest(timeout = 5.minutes) {
+        // the budget is generous: the emulated ARM64 lane runs the suite several times slower than native
+        runTest(timeout = 15.minutes) {
             ContainerScenarios.stress(FakeFileSystem(), "/stress".toPath())
         }
 
