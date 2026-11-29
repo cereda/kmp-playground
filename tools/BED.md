@@ -28,11 +28,41 @@ and `tools/` are the bed's, not the library's.
 | `browser` | `ubuntu-latest` | `jsBrowserTest`, `wasmJsBrowserTest` |
 | `gate` | `ubuntu-latest` | the library's own `gate` task |
 
+What the lanes prove, in test cases (the numbers come from the lanes' own
+XML reports, which every run uploads):
+
+| Lane | Suites | Test cases |
+|---|---|---|
+| `linux-x64` | jvm (247), linuxX64 (230), js/node (230), wasmJs/node (230) | 937 |
+| `linux-arm64 (JVM only)` | jvm, on the real ARM silicon | 247 |
+| `linux-arm64 (emulated)` | linuxArm64, under qemu | 230 |
+| `macos-arm64` | jvm (247), macosArm64 (230) | 477 |
+| `windows-x64` | jvm (247), mingwX64 (233) | 480 |
+| `browser` | js/browser (230), wasmJs/browser (230), on Chrome Headless | 460 |
+
+Before the bed, the macOS, Windows, ARM64, node and browser suites had never
+run in CI at all: they ran only locally, by hand, and the cross-compiled
+targets were merely proven to compile.
+
 Two facts shape the ARM64 lanes: Kotlin/Native has **no aarch64 host**, so
 nothing native can be compiled on the ARM64 machine (its lane carries the JVM
 suite alone), and the Kotlin Gradle plugin creates **no `linuxArm64Test`
 task** — the native ARM64 suite is cross-linked on the x64 lane and run under
 the qemu the Kotlin/Native toolchain itself brings.
+
+## The emulated lane's clock
+
+The emulator is not free: on GitHub's runners the native ARM64 suite runs
+about **1.8x slower** than the native x64 one (the three heavy tests take
+187 s, 53 s and 182 s against 103 s, 29 s and 109 s). The suite's wall-clock
+budgets are 15 minutes for those three, which leaves roughly 8x of headroom
+for a slower runner — enough for the 1.5x swing between GitHub's own
+machines.
+
+A slow *local* machine can need much more: on the author's desktop the same
+suite runs about 9x slower than native, and the heaviest test then needs
+more than 15 minutes. That is a property of the desktop, not of the lane:
+the CI runners are the reference, and the lane is green there.
 
 ## Watching the lanes
 
