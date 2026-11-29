@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 @file:OptIn(ExperimentalKotlinGradlePluginApi::class)
 
+import org.gradle.api.tasks.testing.Test
 import org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi
 
 plugins {
@@ -65,5 +66,31 @@ kotlin {
                 implementation(kotlin("test"))
             }
         }
+
+        // the bed's own proof: a test that prints what the platform
+        // really answers, so the lanes' logs carry the evidence
+        jvmTest {
+            kotlin.srcDir("bed/src/commonTest/kotlin")
+        }
+        linuxX64Test {
+            kotlin.srcDir("bed/src/commonTest/kotlin")
+        }
+        linuxArm64Test {
+            kotlin.srcDir("bed/src/commonTest/kotlin")
+        }
+        macosArm64Test {
+            kotlin.srcDir("bed/src/commonTest/kotlin")
+        }
+        mingwX64Test {
+            kotlin.srcDir("bed/src/commonTest/kotlin")
+        }
+    }
+}
+
+// the JVM's suite: the standard streams, so the answers the bed's
+// own test prints reach the lane's log
+tasks.named<Test>("jvmTest") {
+    testLogging {
+        showStandardStreams = true
     }
 }
