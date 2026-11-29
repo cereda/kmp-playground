@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The CI matrix grew: the macOS, Windows and ARM64 suites now run in CI (on real hosts, and the ARM64 suite under the Kotlin/Native toolchain's own emulator), and the node and browser suites run in CI too — they used to run only locally, by hand
+
 ## [0.1.1] - 2026-11-29
 
 ### Changed
