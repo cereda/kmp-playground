@@ -1,52 +1,56 @@
-[versions]
-kotlin-version = "2.4.21"
-coroutines-version = "1.11.0"
-# Held back deliberately: 1.12.0 regressed protobuf decode (~5x, upstream issue
-# https://github.com/Kotlin/kotlinx.serialization/issues/3306) and 1.13.0 still carries the
-# regression (measured 2026-11-29: decode 2.8 us/doc vs 0.4 us/doc on 1.11.0; the culprit,
-# HelpersKt.isUnknownFieldsDescriptor, is still on the hot path in the 1.13.0 jar).
-serialization-version = "1.11.0"
-okio-version = "3.18.2"
-atomicfu-version = "0.33.0"
-detekt-version = "1.23.8"
-# Held back deliberately: 2.3.0 enables the KEEP#389 KDoc resolution, which resolves Okio's
-# commonMain FileHandle links in the mingwMain scope (the native actual does not declare them):
-# 65 unresolvable-link warnings that the strict Dokka gate (failOnWarning) cannot survive. The
-# suppression knobs (suppressedFiles, source-set suppress, suppressInheritedMembers) all run AFTER
-# the links are resolved, so there is no project-side workaround; upstream must fix it.
-dokka-version = "2.2.0"
-kover-version = "0.9.11"
-spotless-version = "8.12.0"
-spotless-changelog-version = "3.1.2"
-tapmoc-version = "0.5.0"
-versions-version = "0.67.0"
-rocksdb-version = "11.8.1"
-sqlite-jdbc-version = "3.54.1.0"
-h2-version = "2.5.252"
+# SPDX-License-Identifier: BSD-3-Clause
 
-[libraries]
-okio = { module = "com.squareup.okio:okio", version.ref = "okio-version" }
-okio-fakefilesystem = { module = "com.squareup.okio:okio-fakefilesystem", version.ref = "okio-version" }
-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines-version" }
-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines-version" }
-serialization-core = { module = "org.jetbrains.kotlinx:kotlinx-serialization-core", version.ref = "serialization-version" }
-serialization-protobuf = { module = "org.jetbrains.kotlinx:kotlinx-serialization-protobuf", version.ref = "serialization-version" }
-atomicfu = { module = "org.jetbrains.kotlinx:atomicfu", version.ref = "atomicfu-version" }
-# Used by the treasuremap-daflkt module (deliberately NOT in treasuremap.pinned; bump when DaFLKt releases)
-daflkt = { module = "org.islandoftex:daflkt", version = "0.4.0" }
-# Only used by the opt-in :benchmarks-compare module
-rocksdb = { module = "org.rocksdb:rocksdbjni", version.ref = "rocksdb-version" }
-sqlite-jdbc = { module = "org.xerial:sqlite-jdbc", version.ref = "sqlite-jdbc-version" }
-h2 = { module = "com.h2database:h2", version.ref = "h2-version" }
+[versions]
+cachemap-version = "0.3.0"
+clikt-version = "5.2.1"
+coroutines-version = "1.11.0"
+detekt-version = "1.23.8"
+dokka-version = "2.3.1"
+homeport-version = "0.1.0"
+jna-version = "5.14.0"
+kotlin-version = "2.5.0"
+kover-version = "0.9.11"
+mordant-version = "3.1.1"
+okio-version = "3.18.2"
+resources-version = "0.17.0"
+rhea-version = "0.2.3"
+serialization-version = "1.11.0"
+shadow-version = "9.6.1"
+spotless-changelog-version = "3.1.2"
+spotless-version = "8.12.0"
+tapmoc-version = "0.5.0"
+treasuremap-version = "0.1.1"
+versions-version = "0.67.0"
 
 [plugins]
-kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin-version" }
-kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin-version" }
 detekt = { id = "io.gitlab.arturbosch.detekt", version.ref = "detekt-version" }
 dokka = { id = "org.jetbrains.dokka", version.ref = "dokka-version" }
+kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin-version" }
+kotlin-kapt = { id = "org.jetbrains.kotlin.kapt", version.ref = "kotlin-version" }
+kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin-version" }
+kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin-version" }
 kover = { id = "org.jetbrains.kotlinx.kover", version.ref = "kover-version" }
 maven-publish = { id = "maven-publish" }
+resources = { id = "com.goncalossilva.resources", version.ref = "resources-version" }
+shadow = { id = "com.gradleup.shadow", version.ref = "shadow-version" }
 spotless = { id = "com.diffplug.spotless", version.ref = "spotless-version" }
 spotless-changelog = { id = "com.diffplug.spotless-changelog", version.ref = "spotless-changelog-version" }
 tapmoc = { id = "com.gradleup.tapmoc", version.ref = "tapmoc-version" }
 versions = { id = "io.github.ben-manes.versions", version.ref = "versions-version" }
+
+[libraries]
+cachemap = { module = "io.github.charlietap:cachemap", version.ref = "cachemap-version" }
+clikt = { module = "com.github.ajalt.clikt:clikt", version.ref = "clikt-version" }
+homeport = { module = "org.islandoftex:homeport", version.ref = "homeport-version" }
+jna = { module = "net.java.dev.jna:jna", version.ref = "jna-version" }
+jmh-core = { module = "org.openjdk.jmh:jmh-core", version = "1.37" }
+jmh-generator = { module = "org.openjdk.jmh:jmh-generator-annprocess", version = "1.37" }
+kotlinx-coroutines = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines-version" }
+mordant = { module = "com.github.ajalt.mordant:mordant", version.ref = "mordant-version" }
+okio = { module = "com.squareup.okio:okio", version.ref = "okio-version" }
+okio-fakefilesystem = { module = "com.squareup.okio:okio-fakefilesystem", version.ref = "okio-version" }
+resources = { module = "com.goncalossilva:resources", version.ref = "resources-version" }
+rhea = { module = "org.islandoftex:rhea", version.ref = "rhea-version" }
+serialization-core = { module = "org.jetbrains.kotlinx:kotlinx-serialization-core", version.ref = "serialization-version" }
+serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization-version" }
+treasuremap = { module = "org.islandoftex:treasuremap", version.ref = "treasuremap-version" }

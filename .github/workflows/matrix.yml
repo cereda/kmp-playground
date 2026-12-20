@@ -1,65 +1,22 @@
 # SPDX-License-Identifier: BSD-3-Clause
-# TreasureMap's OS matrix: the library's suites on the machines that can run
-# them. This repository is a disposable CI bed (the kmp-playground): the
-# library's own source rides here — a copy of the GitLab repository, refreshed
-# by tools/sync-from-gitlab.sh — and the lanes below run the library's suites
-# on the hosts GitLab's Linux-only runners cannot provide.
-#
-# The lanes:
-#   - linux-x64: the JVM and the Linux suites, plus the node suites (those are
-#     the library's own gap: the GitLab image carries no Node, so they only
-#     ever ran locally, by hand)
-#   - linux-arm64 (hardware): the JVM suite alone on the real ARM silicon —
-#     Kotlin/Native has no aarch64 host, so nothing native can even be
-#     compiled there
-#   - linux-arm64 (emulated): the native ARM64 suite, cross-linked on the x64
-#     lane and run under the qemu the Kotlin/Native toolchain itself brings
-#   - macos-arm64: the JVM and the macOS suites (the macOS native suite never
-#     ran anywhere: it only cross-compiled)
-#   - windows-x64: the JVM and the Win32 suites (the same, and the mingw
-#     shared-access shim never executed either)
-#   - browser: the browser suites, where a real Chromium exists
-#   - gate: the library's own gate (the formatting, the analysis, the docs and
-#     the coverage floors) on the x64 lane
-name: OS matrix
+---
+# Disposable Cartouche OS matrix bed.
+name: Cartouche OS matrix
 
 on:
   push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
+env:
+  GRADLE_OPTS: "-Dorg.gradle.daemon=false"
+
 jobs:
-  test:
-    name: ${{ matrix.name }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # the x64 Linux host: the JVM and the Linux suites, the node suites
-          # alike (Node rides the runner's own image)
-          - name: linux-x64
-            os: ubuntu-latest
-            suites: :treasuremap:jvmTest :treasuremap:linuxX64Test :treasuremap:jsNodeTest :treasuremap:wasmJsNodeTest
-          # the ARM64 Linux host: Kotlin/Native has no aarch64 host, so the JVM
-          # suite alone rides the real hardware (the native ARM64 suites ride
-          # the emulator, in the job below)
-          - name: linux-arm64 (JVM only)
-            os: ubuntu-24.04-arm
-            suites: :treasuremap:jvmTest
-          # the Apple Silicon host: the JVM and the macOS suites
-          - name: macos-arm64
-            os: macos-latest
-            suites: :treasuremap:jvmTest :treasuremap:macosArm64Test
-          # the Windows host: the native suite and the JVM suite alike (the
-          # JVM tier's proofs carry the shell's own on the POSIX hosts and the
-          # tier's own child on every host)
-          - name: windows-x64
-            os: windows-latest
-            suites: :treasuremap:jvmTest :treasuremap:mingwX64Test
+  linux-x64:
+    name: linux-x64
+    runs-on: ubuntu-latest
     steps:
       - name: Check out
         uses: actions/checkout@v7
@@ -81,24 +38,38 @@ jobs:
           restore-keys: |
             konan-${{ runner.os }}-${{ runner.arch }}-
 
-      - name: Run the suites
+      - name: CLI tests and distributions
         shell: bash
-        run: ./gradlew ${{ matrix.suites }} --stacktrace
+        run: |
+          ./gradlew --no-daemon --max-workers=2 \
+            :cartouche-cli:jvmTest \
+            :cartouche-cli:linuxX64Test \
+            :cartouche-cli:jvmDistZip \
+            :cartouche-cli:linuxX64DistZip \
+            --stacktrace
 
-      # the reports ride the run: the native suite's own message
-      # and its frames live in the XML, and the Gradle task's
-      # rendering drops both
-      - name: The reports
+      - name: JVM and native CLI smoke tests
+        shell: bash
+        run: |
+          set -eu
+          VERSION="$(./gradlew -q properties | sed -n 's/^version: //p')"
+          JVM_ZIP="$PWD/cartouche-cli/build/distributions/cartouche-${VERSION}-jvm.zip"
+          NATIVE_ZIP="$PWD/cartouche-cli/build/distributions/cartouche-${VERSION}-linux-x64.zip"
+          sh scripts/ci/cli-smoke.sh "$VERSION" "$JVM_ZIP" "/tmp/cartouche-jvm-smoke-${VERSION}"
+          sh scripts/ci/cli-native-archive-check.sh "$VERSION" "$NATIVE_ZIP" cartouche
+          sh scripts/ci/cli-native-smoke.sh "$VERSION" "$NATIVE_ZIP" cartouche "/tmp/cartouche-native-smoke-${VERSION}"
+
+      - name: Reports
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: reports-${{ matrix.name }}
+          name: reports-linux-x64
           path: |
-            treasuremap/build/test-results/**
-            treasuremap/build/reports/tests/**
+            cartouche-cli/build/test-results/**
+            cartouche-cli/build/reports/tests/**
           if-no-files-found: ignore
 
-  arm:
+  linux-arm64:
     name: linux-arm64 (emulated)
     runs-on: ubuntu-latest
     steps:
@@ -122,59 +93,100 @@ jobs:
           restore-keys: |
             konan-${{ runner.os }}-${{ runner.arch }}-
 
-      - name: Link the ARM64 suite
-        shell: bash
-        run: ./gradlew linkDebugTestLinuxArm64 --stacktrace
-
-      # the Kotlin/Native compiler has no aarch64 host, so the ARM64
-      # suites are cross-compiled here and run under the emulator the
-      # toolchain itself brings (the aarch64 sysroot and the qemu
-      # user-mode interpreter ride the Kotlin/Native dependencies)
-      - name: Run the ARM64 suites under emulation
+      - name: CLI ARM64 tests and distribution
         shell: bash
         run: |
+          ./gradlew --no-daemon --max-workers=2 \
+            :cartouche-cli:linkDebugTestLinuxArm64 \
+            :cartouche-cli:linuxArm64DistZip \
+            --stacktrace
+
+      - name: Run ARM64 tests under emulation
+        shell: bash
+        run: |
+          set -eu
           qemu=$(echo ~/.konan/dependencies/qemu-aarch64-static-*/qemu-aarch64)
           sysroot=$(echo ~/.konan/dependencies/aarch64-unknown-linux-gnu-gcc-*/aarch64-unknown-linux-gnu/sysroot)
-          "$qemu" -L "$sysroot" ./treasuremap/build/bin/linuxArm64/debugTest/test.kexe
+          "$qemu" -L "$sysroot" ./cartouche-cli/build/bin/linuxArm64/debugTest/test.kexe
 
-  browser:
-    name: browser (Chromium)
-    runs-on: ubuntu-latest
-    env:
-      # the runner's Chromium is a plain Chrome; the launcher finds it by
-      # its own path when the environment does not say where it is
-      CHROME_BIN: /usr/bin/google-chrome
-    steps:
-      - name: Check out
-        uses: actions/checkout@v7
-
-      - name: Set up Java
-        uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: 21
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v6
-
-      - name: Run the browser suites
+      - name: Smoke ARM64 distribution under emulation
         shell: bash
-        run: ./gradlew :treasuremap:jsBrowserTest :treasuremap:wasmJsBrowserTest -Pbrowser --stacktrace
+        run: |
+          set -eu
+          VERSION="$(./gradlew -q properties | sed -n 's/^version: //p')"
+          ZIP="$PWD/cartouche-cli/build/distributions/cartouche-${VERSION}-linux-arm64.zip"
+          sh scripts/ci/cli-native-archive-check.sh "$VERSION" "$ZIP" cartouche
+          WORK="/tmp/cartouche-arm64-smoke-${VERSION}"
+          rm -rf "$WORK"
+          mkdir -p "$WORK"
+          unzip -q "$ZIP" -d "$WORK"
+          BIN="$WORK/cartouche-${VERSION}-linux-arm64/bin/cartouche"
+          qemu=$(echo ~/.konan/dependencies/qemu-aarch64-static-*/qemu-aarch64)
+          sysroot=$(echo ~/.konan/dependencies/aarch64-unknown-linux-gnu-gcc-*/aarch64-unknown-linux-gnu/sysroot)
+          run_arm() {
+            "$qemu" -L "$sysroot" "$BIN" "$@"
+          }
+          version_output=$(run_arm --version)
+          if [ "$version_output" != "$VERSION" ]; then
+            echo "Expected ARM64 --version '$VERSION', got '$version_output'." >&2
+            exit 1
+          fi
+          help_output=$(run_arm --help)
+          for name in inspect meaning value origin source definitions environment pgf metadata request capabilities cache version edit completion; do
+            case "$help_output" in
+              *"$name"*) ;;
+              *) echo "ARM64 help missing $name" >&2; exit 1 ;;
+            esac
+          done
+          cache_output=$(XDG_CACHE_HOME="$WORK/cache-home" "$qemu" -L "$sysroot" "$BIN" cache status)
+          case "$cache_output" in
+            *directory:*entries:*) ;;
+            *) echo "ARM64 cache status malformed" >&2; exit 1 ;;
+          esac
+          completion_output=$(run_arm completion bash)
+          case "$completion_output" in
+            *cartouche*) ;;
+            *) echo "ARM64 completion malformed" >&2; exit 1 ;;
+          esac
+          set +e
+          run_arm --progress maybe meaning >/dev/null 2>&1
+          status=$?
+          set -e
+          if [ "$status" -ne 2 ]; then
+            echo "ARM64 invalid option status was $status" >&2
+            exit 1
+          fi
+          set +e
+          run_arm request "/tmp/cartouche-arm64-missing-request.json" >/dev/null 2>&1
+          status=$?
+          set -e
+          if [ "$status" -ne 3 ]; then
+            echo "ARM64 missing request status was $status" >&2
+            exit 1
+          fi
+          set +e
+          printf '\303(' | "$qemu" -L "$sysroot" "$BIN" request - >/dev/null 2>&1
+          status=$?
+          set -e
+          if [ "$status" -ne 2 ]; then
+            echo "ARM64 malformed UTF-8 status was $status" >&2
+            exit 1
+          fi
+          echo "ARM64 native CLI smoke passed for version $VERSION."
 
-      - name: The reports
+      - name: Reports
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: reports-browser
+          name: reports-linux-arm64
           path: |
-            treasuremap/build/test-results/**
-            treasuremap/build/reports/tests/**
+            cartouche-cli/build/test-results/**
+            cartouche-cli/build/reports/tests/**
           if-no-files-found: ignore
 
-  gate:
-    name: the house gate
-    runs-on: ubuntu-latest
-    needs: [test, arm]
+  macos-arm64:
+    name: macos-arm64
+    runs-on: macos-latest
     steps:
       - name: Check out
         uses: actions/checkout@v7
@@ -196,8 +208,86 @@ jobs:
           restore-keys: |
             konan-${{ runner.os }}-${{ runner.arch }}-
 
-      # the lints and the docs: the formatting, the analysis, the
-      # changelog's own shape and the KDoc's completeness
-      - name: The lints
+      - name: CLI tests and distributions
         shell: bash
-        run: ./gradlew gate -Pbench --stacktrace
+        run: |
+          ./gradlew --no-daemon --max-workers=2 \
+            :cartouche-cli:jvmTest \
+            :cartouche-cli:macosArm64Test \
+            :cartouche-cli:jvmDistZip \
+            :cartouche-cli:macosArm64DistZip \
+            --stacktrace
+
+      - name: JVM and native CLI smoke tests
+        shell: bash
+        run: |
+          set -eu
+          VERSION="$(./gradlew -q properties | sed -n 's/^version: //p')"
+          JVM_ZIP="$PWD/cartouche-cli/build/distributions/cartouche-${VERSION}-jvm.zip"
+          NATIVE_ZIP="$PWD/cartouche-cli/build/distributions/cartouche-${VERSION}-macos-arm64.zip"
+          sh scripts/ci/cli-smoke.sh "$VERSION" "$JVM_ZIP" "/tmp/cartouche-jvm-smoke-${VERSION}"
+          sh scripts/ci/cli-native-archive-check.sh "$VERSION" "$NATIVE_ZIP" cartouche
+          sh scripts/ci/cli-native-smoke.sh "$VERSION" "$NATIVE_ZIP" cartouche "/tmp/cartouche-native-smoke-${VERSION}"
+
+      - name: Reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: reports-macos-arm64
+          path: |
+            cartouche-cli/build/test-results/**
+            cartouche-cli/build/reports/tests/**
+          if-no-files-found: ignore
+
+  windows-x64:
+    name: windows-x64
+    runs-on: windows-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Cache the Kotlin/Native toolchain
+        uses: actions/cache@v6
+        with:
+          path: ~/.konan
+          key: konan-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: |
+            konan-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: CLI tests and distributions
+        shell: bash
+        run: |
+          ./gradlew --no-daemon --max-workers=2 \
+            :cartouche-cli:jvmTest \
+            :cartouche-cli:mingwX64Test \
+            :cartouche-cli:jvmDistZip \
+            :cartouche-cli:mingwX64DistZip \
+            --stacktrace
+
+      - name: Native CLI smoke test
+        shell: bash
+        run: |
+          set -eu
+          VERSION="$(./gradlew -q properties | sed -n 's/^version: //p')"
+          NATIVE_ZIP="$PWD/cartouche-cli/build/distributions/cartouche-${VERSION}-windows-x64.zip"
+          sh scripts/ci/cli-native-archive-check.sh "$VERSION" "$NATIVE_ZIP" cartouche.exe
+          sh scripts/ci/cli-native-smoke.sh "$VERSION" "$NATIVE_ZIP" cartouche.exe "/tmp/cartouche-native-smoke-${VERSION}"
+
+      - name: Reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: reports-windows-x64
+          path: |
+            cartouche-cli/build/test-results/**
+            cartouche-cli/build/reports/tests/**
+          if-no-files-found: ignore

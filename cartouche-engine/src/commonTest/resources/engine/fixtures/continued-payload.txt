@@ -1,0 +1,5 @@
+@@CARTOUCHE-PROTOCOL/1:{{identifier}}:MEANING-BEGIN@@
+@@CARTOUCHE-PROTOCOL/1:{{identifier}}:MEANING-PAYLOAD@@macro:->body
+continued
+@@CARTOUCHE-PROTOCOL/1:{{identifier}}:MEANING-END@@
+@@CARTOUCHE-PROTOCOL/1:{{identifier}}:DONE@@

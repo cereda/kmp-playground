@@ -1,536 +1,1223 @@
-# TreasureMap
+# Cartouche
 
-_A pure-Kotlin Multiplatform embedded key-value database: an LSM tree with typed collections, secondary
-indexes, transactions, snapshots, and an optional single-file ("portable") mode._
+_A typed Kotlin API for inspecting TeX control sequences._
 
 ## Overview
 
-TreasureMap is a persistent, ordered `Map` for your app's data, a *database* rather than a mapping or GIS tool.
-You give it a key and it takes you straight to the valuable thing, much like a treasure map.
+Cartouche asks TeX about control sequences and returns structured facts:
+meanings, values, definition origins, source excerpts, environment endpoints,
+PGF keys, definition catalogs, and component metadata.
 
-It is a log-structured merge tree (write-ahead log, in-memory memtable, immutable sorted tables) sitting
-behind an ergonomic API: typed collections with `kotlinx.serialization`, secondary indexes with an
-index-aware query planner, transactions that flow through the coroutine context, snapshots, and
-observable queries. One line switches a directory of files into an SQLite-like single portable file.
+Cartouche provides a unified query API:
 
-> [!note]
-> TreasureMap does not use JNI, JNA, or native library files (`.so`, `.dll`, or `.dylib`). It has one
-> internal `expect/actual` family for shared file access: a roughly 220-line Windows shim opens table
-> and follower handles with the sharing permissions concurrent readers need, which Okio's Windows
-> handles don't provide by default. On other platforms, a roughly 25-line actual delegates to Okio,
-> whose handles already support sharing. Everything else is `commonMain` Kotlin built on [Okio],
-> [kotlinx.coroutines], [kotlinx.serialization], and [atomicfu]. The same code runs on JVM,
-> Kotlin/Native (Linux, macOS, iOS, and MinGW), JS, and wasmJs.
+```text
+InspectionSession -> Query -> QueryResult
+```
 
-## Highlights
+The API has target-scoped immutable fluent scopes (`PlainTeXInspectionScope`,
+`LaTeXInspectionScope`, and `ContextInspectionScope`) and one unified
+`CartoucheDslScope` with target-scoped blocks. Plain TeX, LaTeX, and ConTeXt
+are the supported target modes; all three are source-capable for origin and
+source lookups, with plain-TeX lookup implemented by the first-party engine
+backend (the transitional `texdef` backend reports plain origin/source as
+unsupported).
+The façade's default backend remains the transitional external
+[`texdef`](https://ctan.org/pkg/texdef) backend. Cartouche's first-party
+pdfTeX/LuaTeX/XeTeX/ConTeXt backend is selected explicitly. ConTeXt requires
+the first-party engine backend and the LuaMetaTeX engine; the transitional
+`texdef` backend rejects ConTeXt targets without switching backends.
 
-- **Pure Common Kotlin**: One source set, plus one internal `expect/actual` family, the shared-access seam
-  (a ~220-line Windows shim; a ~25-line actual of Okio's own opens everywhere else). Runs wherever Okio runs.
-  Nothing to bundle per platform.
-- **Scales**: An LSM design: sequential writes, bounded memory, and background compaction.
-- **Fast where it counts**: In our comparison with RocksDB, SQLite, and H2 MVStore: 5 to 8 times RocksDB's rate
-  on lookups of missing keys, about 1.5 to 1.8 times on ordered scans, about 2 times on range scans, within
-  about 10% on bulk load and on random reads that fit the cache, and the smallest on disk for compressible data.
-  The full section is below.
-- **Small**: ~7,800 lines of `commonMain` Kotlin (~8,180 with the six platform actuals), including the LZ4 codec,
-  the single-file container, and the query layer.
-- **Safe**: Checksums everywhere, atomic commits, and a crash-injection test suite that cuts power after _N_ operations.
-- **Ergonomic**: Typed collections, indexes, and queries with a small DSL; transactions flow through coroutine context.
-- **Portable**: Switch between a directory of files and a single `.tmap` file by changing one line.
-- **Enforced single owner**: An open claims the database (a `LOCK` file, one create at open, one delete at close, nothing
-  on the hot paths); a second writing open fails with `DatabaseLockedException` instead of two processes racing their
-  manifests. Read-only cross-process followers exist beside the claim: `openMode = OpenMode.ReadOnly` opens an existing
-  database without touching the `LOCK`.
-- **Honest limits**: Single writer, no SQL. See [Limitations](#limitations-and-scope).
-
-## The honest advantages
-
-Every embedded database is a trade-off. Here is what choosing TreasureMap actually gets you, each claim
-with the place where you can check it:
-
-**One engine, one behavior, on every Kotlin platform.** The whole thing is a single `commonMain` source set,
-with one deliberate, internal seam: the shared-access seam (`expect/actual`, six files total: a ~220-line
-Windows (mingw) file-sharing shim, because Okio opens Windows handles without the sharing concurrent readers
-need; the shim opens table and follower handles with full file sharing on both sides; and five ~25-line
-actuals elsewhere, whose Okio backends already share). Beyond it, the JVM service, the Linux server binary,
-the iOS app and the browser page run the same code, byte for byte. There is no JNI to bundle, no per-platform
-artifact, and no platform where the features quietly differ. The same test suites run on every target that
-has a host (the target-status table in [Testing](#testing) says exactly what was run where).
-
-**You can read all of it.** Around 7,800 lines of `commonMain` including the LZ4 codec, the LSM machinery,
-the query planner and the single-file container (about 8,180 with the six platform actuals). When something
-behaves oddly, you can read to the bottom of it in an afternoon, and the formats, the formats' decisions
-and the crash-safety argument are documented in KDoc alongside the code itself.
-
-**The durability claims come with receipts.** Every block and record is checksummed, commits are atomic, and
-the test suite cuts the power mid-write and reopens, over and over (`CrashTest`, `PowerLossTest`).
-_"Your acknowledged write survives"_ is a tested invariant here, not a promise.
-
-**The API is shaped like application code.** Typed collections with secondary indexes and an index-aware
-planner, transactions that follow the coroutine context, snapshots, observable queries, per-record TTL, a
-change feed, incremental backups: what a Kotlin application needs from its storage, without SQL strings and
-without wrapping a byte-level API by hand.
-
-**It is fast where the everyday workloads are.** On identical hardware and the same workload, lookups of
-absent keys run 5 to 8 times RocksDB's rate, ordered and range scans 1.5 to 2 times, bulk load is within
-about 10%, and it is the smallest on disk for compressible data. Where it is behind (cache-missing reads,
-unsynced single writes), the numbers say that too, with the reasons ([Performance](#performance)).
+This documentation describes the current unified API and command-line
+interface contract. See [`docs/`](docs) for the normative design, CLI, and
+backend contracts.
 
 ## Installation
 
-The artifacts publish to the Island of TeX GitLab package registry. For Gradle (Kotlin DSL):
+Gradle (Kotlin DSL):
 
 ```kotlin
 repositories {
-    maven("https://gitlab.com/api/v4/projects/88444416/packages/maven")
+    mavenCentral()
+    maven {
+        url = uri("https://gitlab.com/api/v4/groups/6123324/-/packages/maven")
+    }
 }
-```
 
-For JVM projects:
-
-```kotlin
 dependencies {
-    implementation("org.islandoftex:treasuremap:<version>")
+    implementation("org.islandoftex:cartouche:<version>")
 }
 ```
 
-For multiplatform projects:
+To use the optional cache face, add `org.islandoftex:cartouche-cache:<version>`.
 
-```kotlin
-commonMain {
-    dependencies {
-        implementation("org.islandoftex:treasuremap:<version>")
-    }
-}
-```
+## Modules
 
-### The DaFLKt adapter (optional dependency, always built)
+Cartouche is organized as a small family of Kotlin Multiplatform modules:
 
-[DaFLKt](https://gitlab.com/islandoftex/libraries/daflkt) is our own natural-language data filtering language
-(`title:contains:Dragons and year:>2000`, `tag:in:[fantasy,classic]`, `not (pages:<100) or classic:yes`).
-Every clause is `field:expression`, and the field is always followed by a colon. The adapter module
-evaluates DaFLKt queries as predicates over TreasureMap collection queries:
+| Module | Role |
+|---|---|
+| `cartouche` | The user-facing façade and default backend selection |
+| `cartouche-api` | Sessions, queries, results, scopes, and backend contracts |
+| `cartouche-cache` | Optional backend-neutral inspection and probe cache ports, memory/file/TreasureMap storage, and backend decorator |
+| `cartouche-texdef` | The transitional `texdef` backend and its process runner |
+| `cartouche-engine` | The first-party pdfTeX, LuaTeX, XeTeX, and ConTeXt backend |
+| `cartouche-cli` | The modern Kotlin Multiplatform `cartouche` command-line interface, distributed as standalone JVM and native ZIPs |
 
-```kotlin
-// brings org.islandoftex:daflkt in
-implementation("org.islandoftex:treasuremap-daflkt:<version>")
-```
+Most applications depend only on `cartouche`. It exposes `cartouche-engine`
+transitively while retaining `texdef` as the default backend. The optional
+`cartouche-cache` module is published separately and can wrap any backend.
+The `cartouche-cli` module is not published to Maven; it ships as JVM and
+native distribution archives. The non-published `cartouche-benchmarks` module
+carries the opt-in JMH microbenchmarks.
 
-```kotlin
-import org.islandoftex.treasuremap.daflkt.filterByDafl
+## API at a glance
 
-val hits = books.filterByDafl("title:contains:Dragons and year:>2000") {
-    field("title") { it.title }
-    field("year") { it.year?.toString() }
-}
-```
+| Surface | Public API |
+|---|---|
+| Targets and sessions | `TeXTarget`, `TeXFormat`, `TeXEngine`, `InspectionSession`, `DocumentClass`, `TeXDependency<T>`, `InputDependency`, `PackageDependency`, `ModuleDependency`, `EnvironmentFileDependency`, `ProductDependency`, `ComponentDependency`, `InspectionContext<T>` |
+| Queries and results | `ControlSequence`, `Query<T>`, `QueryKind`, `PGFKeyMode`, `DefinitionCatalogScope`, `DefinitionVisibility`, `DefinitionCatalogDetail`, `ComponentKind`, `QueryResult`, `QueryReport`, `FactResult`, `DefinitionOrigin`, `SourceLocation`, `SourceExcerpt`, `InspectionDiagnostic`, `InspectionFailureKind` |
+| Façade and DSL | `Cartouche`, `InspectionScope<T>`, `PlainTeXInspectionScope`, `LaTeXInspectionScope`, `ContextInspectionScope`, `CartoucheDslScope`, `PlainTeXScope`, `LaTeXScope`, `ContextScope`, `cartouche`, `cartoucheWithBackend` |
+| Backend SPI | `InspectionBackend`, `BackendCapabilities`, `BackendFeature`, `ProcessRunner`, `ProcessCommand`, `ProcessResult`, `RheaProcessRunner`, `TexdefBackend`, `TeXEngineBackend`, `TeXEngineConfiguration`, `TeXEngineExecutables` |
+| Caching | `InspectionCacheKey`, `InspectionCache`, `CachedInspectionBackend`, `InMemoryInspectionCache`, `FileInspectionCache`, `TreasureMapInspectionCache`, `EngineProbeCache`, `TreasureMapProbeCache` |
+| Observability | `InspectionEventSink`, `InspectionEvent` (`Process`, `Asset`, `Protocol`, `Cleanup`) |
 
-A worked example, the collection, the columns, and the operator families side by side:
+## Upgrading from `0.2.0`
 
-```kotlin
-@Serializable
-data class Book(
-    val title: String,
-    val year: Int,
-    val pages: Int? = null,
-    val tags: List<String> = emptyList()
-)
+The `0.3.0` fluent API is target-scoped at compile time:
 
-val books = library.collection<Book>("books")
-val classics =
-    books.filterByDafl("tag:in:[fantasy,classic] and (year:<1990 or pages:missing) and not title:matches:^The") {
-        field("tag") { it.tags.firstOrNull() }           // null when the book has no tags
-        field("year") { it.year.toString() }
-        field("pages") { it.pages?.toString() }          // null: DaFLKt sees a MISSING field
-        field("title") { it.title }
-    }
-    .orderBy { it.title }
-classics.toList()   // List<Pair<id, Book>>, an ordinary Query result
-```
-
-What the mapping means: a projection returning `null` is a *missing* field. DaFLKt's
-`pages:missing`, `pages:has` and `pages:not_in:[...]` operators see exactly that (a `pages:has`
-matches every record whose projection is non-null and non-blank); equality-shaped operators
-(`field:value`, `equals:`, `in:`/`not_in:` through the property matcher) are false for a missing
-field. Every clause is `field:expression`: `field:value` is exact equality,
-`field:contains:`, `starts_with:`, `ends_with:`, `matches:` are the string family, `field:>18`
-(`>=`, `<`, `<=`) the numeric family, Double-based, and `field:in:[a,b]`/`not_in:` the list family,
-joined with `and`/`or`/`not` and parentheses.
-
-Filtering is a scan-shaped operation: every candidate is decoded and the query evaluated per record
-(DaFLKt's own semantics: numeric comparisons are Double-based; an invalid query filters everything out
-instead of throwing). Equality through the property matcher works the way DaFLKt documents it;
-the adapter evaluates through the default matcher, exact string equality. The adapter is built for
-the same nine targets as the library; `org.islandoftex:daflkt` ships on the same train.
-
-**Selective queries with an index: `findByDafl`.** When the query is selective (few matches in a large
-collection) and the filtered fields carry indexes, the second entry point translates the query's parsed tree
-into a typed condition that TreasureMap's planner serves from the registered indexes. The found candidates
-are then re-checked with the full DaFLKt predicate, so the semantics stay exactly DaFLKt's at index-served
-cost:
-
-```kotlin
-import org.islandoftex.treasuremap.daflkt.findByDafl
-
-val modern =
-    books.findByDafl("year:>=2000 and title:starts_with:The") {
-        column("year", Book::year) { it.toInt() }   // typed, Comparable-bound: parsed once, compared typed
-        column("title", Book::title) { it }         // the property's name is the index the planner may serve from
-    }
-```
-
-The columns must be `Comparable` (the translation compares typed values), and an operator with no
-index-served counterpart (`contains:`, `ends_with:`, `matches:` and friends) throws
-`DaflktTranslationException` instead of silently degrading; use `filterByDafl` for those queries. An `and`
-of two range comparisons over ONE property (`year:>=2000 and year:<2100`) is one interval to the planner,
-which drives the interval's index range alone.
-
->>> [!note]
-The bytecode targets Java 11: the library runs anywhere Java 11+ runs, while building it needs a JDK 17+
-(what Gradle 9 itself requires).
-
-`kotlinx.serialization` must be applied in the consuming module (`kotlin("plugin.serialization")`) so
-your `@Serializable` classes get serializers. Okio, coroutines and serialization-protobuf come in
-transitively as `api` dependencies. For tests or in-memory use, add `com.squareup.okio:okio-fakefilesystem`.
->>>
-
-Measured on the million-document scale (JVM, both paths): scan-shaped filtering runs at the engine's scan
-speed. The record decode dominates and the DaFLKt tree walk is not measurable beyond run-to-run variance
-(about 1.6M records/s; `matches:`'s regex is memoized per leaf, so a regex query costs the same as any other).
-A selective query over an indexed field uses `findByDafl`: at 1% selectivity, about 0.07 s per query (an
-interval plan over the index; the full scan of the same corpus takes about 0.62 s).
+- `Cartouche.forPlainTeX()` returns `PlainTeXInspectionScope`;
+  `Cartouche.forLaTeX()` returns `LaTeXInspectionScope`.
+- `InspectionScope<T>` is generic over the selected target.
+- `Query<in T>`, `InspectionContext<in T>`, and `TeXDependency<in T>` carry
+  target requirements. Common queries use `TeXTarget`; origin/source queries
+  use `TeXTarget.SourceCapable`; LaTeX-only queries use `TeXTarget.LaTeX`.
+- Valid fluent chains with inferred types stay almost identical. Explicit
+  annotations change from `InspectionScope` to `PlainTeXInspectionScope` /
+  `LaTeXInspectionScope`, or to `InspectionScope<TeXTarget.LaTeX>`.
+- Previously invalid calls such as `forPlainTeX().withClass(...)` are now
+  compile errors. (Plain TeX itself became source-capable for `Origin` and
+  `Source` in `0.11.0` through the first-party engine backend.)
+- The DSL receiver names `PlainTeXScope` and `LaTeXScope` are unchanged.
 
 ## Quick start
 
+### The default transitional backend
+
+`Cartouche()` and `cartouche { ... }` select the transitional `texdef`
+backend.
+
 ```kotlin
-import kotlinx.serialization.Serializable
-import okio.FileSystem
-import org.islandoftex.treasuremap.*
+val scope =
+    Cartouche()
+        .forLaTeX(TeXEngine.LUA)
+        .withClass(DocumentClass("article", "11pt"))
+        .withDependency(PackageDependency("amsmath"))
+        .withDependency(PackageDependency("xparse", "log-declarations=false"))
 
-@Serializable
-data class User(
-    val name: String,
-    val age: Int,
-    val email: String,
-    val tags: List<String> = emptyList()
-)
+val result = scope.execute(Query.Meaning(ControlSequence("section")))
+```
 
-suspend fun main() {
-    treasureMap(Storage.directory(FileSystem.SYSTEM, "/tmp/mydb")) { cache = 64.mb }.use { db ->
-        val users = db.collection<User>("users")
-        val byAge = users.index(User::age)          // an index on a property...
-        users.indexMany(User::tags)                  // ...or on each element of a collection property
+Plain TeX uses the same scope type:
 
-        users.insert("ada", User("Ada", 36, "ada@example.org", listOf("math")))
-        users["linus"] = User("Linus", 55, "linus@example.org")
+```kotlin
+val scope =
+    Cartouche()
+        .forPlainTeX(TeXEngine.PDF)
+        .withDependency(InputDependency("answers.tex"))
+        .withContext(InspectionContext.Environment("itemize"))
 
-        println(users["ada"])                                                          // User(name=Ada, ...)
-        println(byAge.between(30, 40).ids())                                           // [ada]
-        println(users.find { (User::age gte 30) and (User::tags contains "math") }.ids())   // [ada], index chosen for you
-        println(users.where { "math" in it.tags }.orderBy(User::name).ids())           // [ada], a plain lambda filter
+val result = scope.execute(Query.Meaning(ControlSequence("noindent")))
+```
+
+### The first-party TeX-engine backend
+
+Select the first-party backend explicitly. Its process boundary is injected,
+so applications control how TeX and Kpathsea tools are launched. ConTeXt uses
+this backend with the LuaMetaTeX engine.
+
+```kotlin
+val engineBackend =
+    TeXEngineBackend(
+        runner = RheaProcessRunner(),
+        executables =
+            TeXEngineExecutables(
+                pdfTeX = "pdftex",
+                luaTeX = "luatex",
+                xeTeX = "xetex",
+                context = "context",
+            ),
+        workingDirectory = null,
+        timeout = 30.seconds,
+    )
+
+val result =
+    Cartouche.withBackend(engineBackend)
+        .forLaTeX(TeXEngine.LUA)
+        .execute(Query.Inspect(ControlSequence("section")))
+```
+
+ConTeXt uses the same backend and facade:
+
+```kotlin
+val report =
+    Cartouche.withBackend(engineBackend)
+        .forConTeXt()
+        .withDependency(ModuleDependency("mymodule"))
+        .withDependency(EnvironmentFileDependency("myenv.tex"))
+        .withDependency(ProductDependency("myproduct.tex"))
+        .withDependency(ComponentDependency("mycomponent.tex"))
+        .withContext(InspectionContext.Environment("itemize"))
+        .executeAll(
+            listOf(
+                Query.Meaning(ControlSequence("section")),
+                Query.Value(ControlSequence("textwidth")),
+                Query.Origin(ControlSequence("section")),
+                Query.Source(ControlSequence("section")),
+            ),
+        )
+```
+
+The DSL equivalent is:
+
+```kotlin
+val report =
+    cartoucheWithBackend(engineBackend) {
+        latex(engine = TeXEngine.LUA) {
+            inspect("section")
+        }
     }
-}
 ```
 
-## The API at a glance
+The first-party backend inventories required assets before running TeX and
+checks direct file dependencies again from TeX. ConTeXt modules, environment
+files, products, and components are inventoried through Kpathsea without
+requiring a format.
+Missing required assets are reported as `InspectionFailureKind.MISSING_ASSET`.
+A command that cannot be launched raises `ProcessUnavailableException`, a
+subtype of `ProcessException`; other process-boundary failures remain a plain
+`ProcessException`.
 
-The complete, numbered guide lives in [`USAGE.md`](USAGE.md); the cheat sheet for every class
-and method is at the end of it. The shapes you will use most:
+## Command-line interface
 
-| You want to... | Reach for... |
-|---|---|
-| open a database | `treasureMap(storage) { }` · `Storage.directory(fs, path)` / `Storage.file(host, path)` |
-| raw key-value | `get` / `getMany` / `put` / `delete` / `write(batch)` / `scan(start?, endExclusive?, descending?)` |
-| typed CRUD | `db.collection<T>(name)`, then `insert`, `put`/`set`, `get`, `update(id) { }`, `delete`, `.exists`, `.count` |
-| a counter | `pages.increment(id, Page::hits)` (or `delta = 5`): atomic, returns the new value |
-| expiring records | `put(id, value, ttl = 30.minutes)`; `ttlOf(id)`; `purgeExpired()` |
-| an index | `users.index(User::age)`, `indexMany(User::tags)`, `index(name, unique = true) { }` |
-| a targeted query | `byAge.between(30, 40)` or `users.find { Person::age gte 18 }` + `.orderBy`/`.reversed()`/`.limit`/`.ids()`/`.first()` |
-| filter without an index | `users.where { "math" in it.tags }.orderBy { it.name }` |
-| atomic multi-key work | `db.write { batch }`, `db.transaction { }` (collections and the raw API join automatically) |
-| consistent reads | `db.withSnapshot { snap -> }` |
-| watch for changes | `users.all().observe()` (the whole collection), `collection.observe(id)`, `db.observeKey(key)`, `db.changes(start, end)` for the raw change feed |
-| back up / verify | `db.backupTo(fs, file)` (a portable file that reopens as the database), `db.backupIncrementalTo(fs, dir)` (a database DIRECTORY: repeated calls copy only the new tables), `db.verify()` (deep checksum + count report) |
-| schema evolution | `db.collection<T>(name, schemaVersion = 2) { migrateFrom<Old>(1) { } }`, `people.reindex()` |
-| maintenance/news | `db.flush()`, `db.compactAll()`, `db.stats()` |
+The `cartouche-cli` module provides the `cartouche` executable over the same
+public API. It uses Cartouche's own semantic vocabulary and is script-first:
+every inspection command supports stable plain-text and versioned JSON output.
 
-**Indexes are range scans.** A collection is one contiguous key range of the shared ordered keyspace, and
-each index is another; the planner reads only the ranges an index can match, and the result does not
-depend on which index it chooses:
+Build the JVM distribution ZIP:
 
-```kotlin
-val adults = users.find { (User::age gte 30) and (User::tags contains "math") }
-adults.explain()      // text description of how it runs (index vs scan, filters, streamed or in-memory sort)
+```shell
+./gradlew :cartouche-cli:jvmDistZip
 ```
 
-**Ordering without a sort.** When the source can serve the order itself there is no sort step at all: the
-query streams from the far end of the scan with constant memory:
+The JVM archive is written to
+`cartouche-cli/build/distributions/cartouche-<version>-jvm.zip` and extracts
+to `cartouche-<version>-jvm/`, containing the `bin/cartouche` launcher and the
+self-contained runnable `cartouche-with-deps-<version>.jar`. It requires Java
+11 or newer. The JVM archive is published to the project's GitLab Generic
+Package registry as package `cartouche-cli`, version `<version>`, file
+`cartouche-<version>-jvm.zip`; the CLI JARs are not published to Maven.
 
-```kotlin
-byAge.all().reversed()                    // the index walked backwards (ties in id order)
-users.all().orderById(descending = true)  // the id scan walked backwards
-byAge.all().orderBy(User::age, descending = true)  // orderBy on the served property streams
+Build native CLI distributions with the target-specific tasks:
+
+```shell
+./gradlew :cartouche-cli:linuxX64DistZip
+./gradlew :cartouche-cli:linuxArm64DistZip
+./gradlew :cartouche-cli:macosArm64DistZip
+./gradlew :cartouche-cli:mingwX64DistZip
 ```
 
-**Atomic batches.** A `WriteBatch` is applied as one log record. After a crash, all of it is visible or none:
+Native archives are written to
+`cartouche-cli/build/distributions/cartouche-<version>-<platform>.zip` and
+extract to `cartouche-<version>-<platform>/bin/cartouche` (`cartouche.exe` on
+Windows), where `<platform>` is `linux-x64`, `linux-arm64`, `macos-arm64`, or
+`windows-x64`. CI builds and verifies the Linux x64, Linux ARM64, and Windows
+x64 native archives and smoke-tests the extracted Linux x64 executable without
+TeX; macOS ARM64 packages build on a macOS host. Native archives remain
+outside Maven publication and are not published to the Generic Package
+registry.
 
-```kotlin
-val batch = WriteBatch()
-    .put("a".encodeToByteArray(), "1".encodeToByteArray())
-    .put("b".encodeToByteArray(), "2".encodeToByteArray())
-    .delete("old".encodeToByteArray())
-db.write(batch)               // one WAL record, one atomic apply
+Example commands:
+
+```shell
+cartouche meaning section --target latex
+cartouche --output json inspect section
+cartouche definitions --target latex --package amsmath --detail full
+cartouche --backend engine meaning --target context --engine luametatex \
+  --module mymodule --environment-file myenv.tex section
+cartouche --jobs 4 meaning section chapter part
+cartouche cache status
+cartouche request plan.json
+cartouche capabilities --output json
+cartouche completion bash
 ```
 
-**Transactions follow the coroutine.** Everything inside `db.transaction { }` sees its own staged writes
-(read-your-writes) and commits all-or-nothing. Nested code, collections and the raw API included:
+The default backend is `texdef` and the default target/engine remains
+`plain`/`pdf`; pass `--backend engine` for the first-party TeX-engine backend.
+`--jobs N` bounds concurrent inspections (default `1`, with blocking process
+waits on the IO dispatcher); reports and diagnostics stay in request order.
+The persistent cache is enabled by default through a TreasureMap store rooted
+at `Homeport.app("cartouche", namespace = "IoT").cache("v1")`; there is no
+`--cache-directory` option and no time-based expiry. Entries are invalidated by
+file stamps plus backend and schema markers, lookups are read-only, writes use
+the single-writer claim with graceful uncached fallback, and corrupt caches
+self-heal on write. Within one invocation, the CLI reuses one backend instance,
+memoizes executable/asset probes and Kpathsea lookups, and reuses exact
+duplicate query results with in-flight deduplication while keeping distinct
+sessions and queries isolated. For the engine backend, a separate
+`TreasureMapProbeCache` collection under the same root persists positive
+executable resolutions, version probes, `kpsewhich` lookups, and complete
+ConTeXt source-lookup batches with file stamps and relevant environment
+snapshots; negative facts are never stored, cached paths are revalidated before
+reuse, and cache failures degrade to uncached execution. `cache status`,
+`cache clear`, and `cache prune` inspect and maintain both collections under
+the shared root; their progress follows the same stderr-only presentation
+policies. `--color`, `--progress`, `--animation`, and
+`--unicode` accept `auto`, `always`, or `never`; progress and animation write
+only to `stderr`, and `auto` degrades cleanly in pipes and non-interactive
+output. Interactive terminal text uses rounded key/value and source panels,
+ruled definition tables, status glyphs, clickable paths, a braille spinner with
+ASCII fallback, and Unicode arrows where the terminal encoding supports them;
+non-interactive text and JSON retain their stable forms. `completion
+bash|zsh|fish` prints a shell completion script generated from the CLI
+declarations.
+ConTeXt requires `--backend engine --target context --engine luametatex` and
+accepts `--module NAME`, `--environment-file FILE`, `--product FILE`, and
+`--component FILE`. `origin`, `source`, `edit`, and component metadata work
+for LaTeX and ConTeXt, with metadata kinds matched to the target; PGF
+commands remain LaTeX-only. Request documents, exit codes, output schemas, and
+every command and flag are specified in [`docs/cli.md`](docs/cli.md).
 
-```kotlin
-db.transaction {
-    users.update("ada") { it.copy(age = it.age + 1) }
-    users["linus"] = User("Linus", 56)          // stuck -> both writes roll back
-}                                   // both writes commit together, or neither does
-```
+## The unified query model
 
-**Snapshots are frozen views.** Writes after the snapshot are invisible to it, and it never blocks writers:
+### Sessions and scopes
 
-```kotlin
-db.withSnapshot { snap ->
-    users["ada"] = User("Ada", 37)                       // the live db changes...
-    println(snap.get("ada".encodeToByteArray()))         // ...the snapshot sees the old value
-}
-```
+`InspectionSession` is the complete, immutable description of one
+inspection:
 
-**Observers re-read the current result.** `query.observe()` emits the full result now and after every
-relevant commit; narrow the query or debounce very large results:
-
-```kotlin
-users.find { (User::age gte 18) }.observeCount()
-    .collect { count -> println("adults: $count") }
-```
-
-A **change feed** delivers the changes themselves instead: `db.changes(start, end)` emits every committed
-put and delete in commit order (`Change(key, value, commit)`; a null value is a delete), one emission per
-change with transactions sharing one commit number, which is what a sync destination wants. A subscriber that
-falls behind its bounded buffer fails the feed with `FeedFellBehindException` rather than losing a change.
-
-## How it works (architecture)
-
-**The write path.** Every write is one append to the write-ahead log, applied to the in-memory memtable;
-flushing turns full memtables into immutable, sorted, checksummed tables, and background compaction keeps
-merging those into fewer, larger ones:
-
-```mermaid
-flowchart TD
-    W["put · delete · write(batch) · transaction"] --> WAL["WAL append (crc32c)"]
-    WAL --> MEM["memtable (sorted)"]
-    MEM -->|"full: memTableBytes"| FROZEN["frozen memtables"]
-    FROZEN -->|"flush"| SST["SSTable (immutable, sorted, checksummed)"]
-    SST --> C["background compaction"]
-    C -->|"size-tiered: merge same-tier neighbors"| BIG["fewer, larger SSTables"]
-    C -->|"leveled: push down through levels"| BIG
-    SST -.->|"registered as live"| MAN["MANIFEST (crc-framed, rewritten atomically on open)"]
-```
-
-**The read path.** A point read checks the memtables first, then the tables from newest to oldest; within
-a table, three in-memory checks narrow the read to one cached block:
-
-```mermaid
-flowchart TD
-    GET["get(key)"] --> AM["active memtable"]
-    AM -->|miss| FM["frozen memtables"]
-    FM -->|miss| T["SSTables, newest to oldest"]
-    T --> P["per table: key range check, then bloom filter, then the sparse index,<br/>down to one block (cached)"]
-```
-
-**Key layout for collections** (all collections share the one ordered keyspace):
-
-```
-record :  <name> 00 <id>                                  -> serialized value
-index  :  <name> 01 <indexName> 00 <ordered value> <id>   -> id
-```
-
-A collection is therefore one contiguous key range (`name\0` to `name\1`), and an index is another, so
-scans, prefix queries and index range queries are all plain ordered range scans.
-
-**Directory-mode files**
-
-```
-00000007.sst     immutable sorted tables
-00000012.wal     write-ahead logs (one per memtable)
-MANIFEST         live-file log
-LOCK             the single owner's claim (created at open, deleted at close)
-*.tmp            in-flight files, deleted on open if orphaned
-```
-
-## Testing
-
-```bash
-./gradlew gate               # the quality gate for a change: spotless, detekt, tapmoc, kover, changelogCheck, jvmTest, strict Dokka
-scripts/test-all.sh          # every test target this machine can run, with a PASS/FAIL summary
-```
-
-Most tests live in `commonTest` and run on every target; a few use a real disk and are JVM-only
-(`jvmTest`: the golden databases, group commit and fsync behavior). Each suite target runs the same
-tests: model comparisons against an in-memory map, torn WAL tails, parallel writers/flushes/compactions,
-a crash-injection sweep that "loses power" after N operations and reopens (every acknowledged write must
-be there), container scenarios for the single-file mode, query/put correctness against brute force, and
-the housekeeping flows (migration, reindex, unique-index failure). Browser targets need Chrome and run
-on an in-memory file system, and single-threaded targets interleave instead of running in parallel.
-
-| Target | Status |
-|---|---|
-| JVM | Full suite passes (current code), including the crash-injection, format-compatibility and real-disk tests. Most benchmark numbers are from here. |
-| Linux native (x64) | Full common suite passes (current code). Benchmarked: see [Performance](#performance). |
-| Linux native (arm64) | The full common suite passes under the emulator the Kotlin/Native toolchain brings (the qemu user-mode interpreter), cross-linked on an x64 Linux host. Kotlin/Native has no aarch64 host, so the native suite cannot be compiled on ARM64 hardware itself. |
-| JS (Node), wasm (Node) | Full common suite passes (current code). |
-| JS (browser), wasm (browser) | Full common suite passes in headless Chrome, on an in-memory file system. A browser has no persistent storage backend yet. |
-| macOS | The full common suite passes on a real Apple Silicon host. |
-| Windows (mingw) | The full common suite passes on a real Windows host (`mingwX64Test` on NTFS): the common suites on the fake file system plus the mingw-only suite that certifies the Windows sharing shim end to end. |
-| iOS | Compiles from the same common sources (cross-compiled on every CI run and by `scripts/test-all.sh`); the test suite itself has never been run on it — it needs a device or a simulator. |
-
-The declared targets, and what each one is:
-
-| Target | Gradle task | Storage backend | Notes |
+| Field | Type | Default | Meaning |
 |---|---|---|---|
-| JVM | `jvmTest` | real file system, real disk (+ fake/in-memory in tests) | Java 11 bytecode; the crash, group-commit, golden and cross-process suites run here |
-| Linux x64 / arm64 | `linuxX64Test` / cross-compile | real file system | the `linuxX64Test` suite runs on the Linux runners; the arm64 suite runs under the toolchain's own emulator |
-| Windows (mingw) | `mingwX64Test` | real file system | `mingwTest` adds the shared-access shim certification; the suite runs on a real Windows host |
-| macOS (Apple Silicon) | `macosArm64Test` | real file system | only `macosArm64` is declared; no `macosX64` target; the suite runs on a real Apple Silicon host |
-| iOS (device + simulator) | cross-compile | real file system | `iosArm64` + `iosSimulatorArm64` only; no `iosX64` |
-| JS | `jsNodeTest` (+ `jsBrowserTest`) | Okio's Node file system (Node); in-memory (browser) | single-threaded: parallelism interleaves |
-| wasmJs | `wasmJsNodeTest` (+ `wasmJsBrowserTest`) | Okio's Node file system (Node); in-memory (browser) | single-threaded: parallelism interleaves |
+| `target` | `TeXTarget` | required | Selected format and engine |
+| `documentClass` | `DocumentClass?` | `null` | Optional LaTeX document class |
+| `dependencies` | `List<TeXDependency<*>>` | empty | Ordered plain inputs, LaTeX packages, or ConTeXt modules, environment files, products, and components |
+| `contexts` | `List<InspectionContext<*>>` | empty | Ordered probe contexts |
+| `texOptions` | `List<String>` | empty | Exact ordered TeX invocation arguments |
+| `temporaryDirectory` | `String?` | `null` | Directory for generated inspection files |
 
-**The golden databases are the format contract.** `treasuremap/src/jvmTest/resources/golden/` holds a directory-mode
-database and a single-file one written by an earlier build; every run opens copies and checks them. The
-Gradle precondition `checkGoldenDatabases` fails a run that starts without those files (restore them from
-git; nothing to lose). If `GoldenTest` fails after an engine change, there is a backward-compatibility
-bug to resolve or a reader/migration to add; regeneration (`scripts/make-golden.sh`) is a deliberate,
-reviewed, committed act that must be accompanied by a version bump and a reader for the previous format.
+`temporaryDirectory` does not replace the backend's configured TeX working
+directory. The first-party engine writes its generated inspection document
+there while TeX itself continues to run in the configured working directory.
 
-## Crashes, corruption and recovery
+`InspectionScope<T>` is the shared target-parameterized fluent contract.
+`Cartouche.forPlainTeX()` returns `PlainTeXInspectionScope`,
+`Cartouche.forLaTeX()` returns `LaTeXInspectionScope`, and
+`Cartouche.forConTeXt()` returns `ContextInspectionScope`. Every configuration
+method returns a new scope with the same concrete target type and leaves the
+original unchanged:
 
-**What a crash can and cannot do.** Kill the process at any instant (`kill -9`, a crash, the OOM killer)
-and the database reopens with every write it acknowledged: the write-ahead log replays to its last intact
-frame and a torn tail is discarded silently. What "acknowledged" means is the one durability decision you
-make: `Durability.ProcessCrash` (the default) guarantees survival of *process* crashes but may lose the last
-frames of a power cut; `Durability.PowerLoss` fsyncs every commit, so acknowledged writes survive the machine
-dying too. Damage beyond that (a bad disk, a bit flip, a half-copied file) is caught by checksums: the read
-or the open fails with `TreasureMapCorruptionException`. **A damaged database never silently answers with
-wrong data.**
+| Member | Purpose |
+|---|---|
+| `session` | The complete immutable `InspectionSession` |
+| `target` | The selected target, typed as `TeXTarget.Plain`, `TeXTarget.LaTeX`, or `TeXTarget.Context` |
+| `withDependency(dependency: TeXDependency<T>)` | Adds one ordered target-compatible dependency |
+| `withClass(documentClass: DocumentClass)` | Selects a LaTeX document class; only on `LaTeXInspectionScope` |
+| `withContext(context: InspectionContext<T>)` | Adds one ordered target-compatible probe context |
+| `withTexOption(option: String)` | Appends one exact TeX argv element |
+| `withTexOptions(options: Iterable<String>)` | Appends ordered exact TeX argv elements |
+| `withTemporaryDirectory(directory: String)` | Selects the inspection-artifact directory |
+| `execute(query: Query<T>)` | Validates and executes one target-compatible query |
+| `executeAll(queries: Iterable<Query<T>>)` | Validates the batch, then executes in order and returns `QueryReport` |
 
-**Check the damage.** `db.verify()` reads every table end to end and reports a `TreasureMapIntegrity`:
-`ok`, a list of `problems` (for example `"...sst: checksum mismatch"`), the table count and the
-entry count. Reads of undamaged data keep working while damage exists: a checksum failure hits only the
-block that carries it.
+```kotlin
+val scope =
+    Cartouche()
+        .forLaTeX(TeXEngine.LUA)
+        .withClass(DocumentClass("article", "11pt"))
+        .withDependency(PackageDependency("amsmath"))
+        .withContext(InspectionContext.Preamble)
+        .withTexOption("-file-line-error")
+        .withTemporaryDirectory("/tmp/cartouche")
+```
 
-**Recover.** The ladder, honest first:
+A direct session is useful for backend-SPI integrations or callers that need
+to capture immutable configuration explicitly:
 
-1. **Restore from your latest incremental backup** (`backupIncrementalTo`): the backup directory *is* an
-   openable database. Open it, or copy its records into a fresh one. Nothing below beats having one.
-2. **No backup? Salvage what reads.** Damage is usually one table's block. A full scan stops where the
-   damage is; everything before it still reads. The recipe in
-   [USAGE.md §20](USAGE.md#20-crashes-corruption-and-recovery) copies every readable record into
-   a fresh database and always terminates, never returning wrong data on the way.
-3. **Never** hand-edit the files (the checksums and the manifest cross-checks turn edits into certain damage)
-   and never copy a live directory (use `backupTo`, which snapshots consistently).
-4. **A crashed process leaves its `LOCK` behind on purpose.** The single-owner claim (an open refuses a second
-   writer with `DatabaseLockedException`) cannot know who died, so it refuses rather than guess; whoever KNOWS
-   the owner is dead (the restart script, the supervisor) deletes the lock file and opens again. Set
-   `lockPolicy = LockPolicy.Off` only when you know a second writer cannot happen.
+```kotlin
+val session =
+    InspectionSession(
+        target = TeXTarget.LaTeX(TeXEngine.LUA),
+        documentClass = DocumentClass("article", "11pt"),
+        dependencies = listOf(PackageDependency("amsmath", "fleqn")),
+        contexts = listOf(InspectionContext.Environment("itemize")),
+        texOptions = listOf("-file-line-error"),
+        temporaryDirectory = "/tmp/cartouche",
+    )
+```
 
-The full operator story with the salvage loop is in [USAGE.md §20](USAGE.md#20-crashes-corruption-and-recovery).
+`InspectionSession` validates target/configuration combinations on
+construction. `session.validate(query)` remains the runtime defense for direct
+backend and SPI callers: it rejects a LaTeX-only query for a plain or ConTeXt
+target, and validates component metadata kinds against the target. Origin and
+source queries are valid for all three source-capable targets; the first-party
+engine implements plain TeX and the transitional `texdef` backend reports
+plain origin/source as unsupported. A ConTeXt session rejects classes,
+packages, plain inputs, and the LaTeX-only `Preamble` and `BeforeClass`
+contexts.
 
-## Performance
+A scope executes one query with `execute` or an ordered batch with
+`executeAll`:
 
-Everything quoted here is measured; [Is this for you?](#is-treasuremap-right-for-you) ends with what the
-ratios mean for a project, and the reasons behind every headline are stated right with the number. Read
-ratios, not absolute figures and, before relying on any of them, watch the same data-to-cache ratio as
-your own. The headlines, from our comparison harness (each comparison runs all engines in one JVM, on the
-same machine, with the same keys and values) against RocksDB (JNI), SQLite and H2 MVStore on two laptops,
-1 and 5 million records:
+```kotlin
+val report =
+    scope.executeAll(
+        listOf(
+            Query.Meaning(ControlSequence("section")),
+            Query.Value(ControlSequence("textwidth")),
+        ),
+    )
+```
 
-- lookups of keys that are **absent** ran about 5 to 8 times RocksDB's rate. A miss never touches the
-  block cache: the tables' key ranges reject it in memory before any block is read, so the cost is a
-  handful of comparisons and entries from the WAL-tolerant in-memory state; SQLite measured 17 to 27
-  times slower, MVStore 5.5 to 15 times;
-- ordered scans about 1.5 to 1.8 times RocksDB's rate, 100-row range scans about 2 to 2.2 times (the rows
-  arrive sequential and LZ4-decompressed, and the scan is the format's native shape);
-- **smallest on disk for compressible values** (12% below RocksDB, ~30% below MVStore, 4.5 times smaller
-  than SQLite); for **incompressible** values it is the largest, about 1.5 times RocksDB (size-tiered
-  compaction leaves several similar-sized tables resident at once, which costs nothing when values
-  compress well);
-- bulk load and cached random reads **within about 10% of RocksDB**; where MVStore keeps decoded pages as
-  heap objects it is about 2.3 times faster while the data fits in the cache;
-- where it is **behind**, the reasons: a cache-missing read pays its fill-in (7 to 25% behind RocksDB with
-  the data beyond it), and a single write appends through the WAL alone: the unsynced single-`put` rate
-  keeps level with RocksDB at 5M records and sat about 15% behind it at 1M in the same runs.
+`QueryReport.results` contains one result per query in query order.
+`QueryReport.failures` lists top-level failed queries, while
+`QueryReport.diagnostics` also includes diagnostics from composite results.
 
-| Scenario (both engines in one JVM, same workload) | TreasureMap vs. RocksDB                | vs. SQLite           | vs. H2 MVStore                                |
-|---------------------------------------------------|----------------------------------------|----------------------|-----------------------------------------------|
-| lookups of **missing** keys                       | about **5 to 8x faster**               | 17 to 27x            | 5.5 to 15x                                    |
-| ordered full scans                                | about **1.5 to 1.8x faster**           | 1.4 to 1.8x          | MVStore ahead while data fits the cache       |
-| 100-row range scans                               | about **2 to 2.2x faster**             | 2.4 to 2.7x          | MVStore ahead while data fits the cache       |
-| bulk load / cached random reads                   | about level (within 10%)               | several times faster | reads/scan gap mostly closes beyond the cache |
-| on-disk size, compressible values                 | about **12% smaller**                  | 4.5x smaller         | ~30% smaller                                  |
-| unsynced single writes                            | 14 to 16% slower (level at 5M records) | n/a                  | n/a                                           |
-| **Native code required**                          | **none** (pure Kotlin)                 | C library via JNI    | none (on the JVM, heap-resident pages)        |
+### Targets, formats, and engines
 
+Cartouche's official product capitalization is **TeX**, **LaTeX**, and
+**PGF**. Kotlin identifiers follow that convention: `TeXTarget`,
+`TeXFormat`, `TeXEngine`, `forPlainTeX`, `forLaTeX`, `plainTeX`, `latex`,
+`pgfKey`, `PGFKeyMode`, and `Query.PGFKey`.
 
-**Current numbers, JVM** (10 million records of 100 bytes with text-like values, default options):
+| Type | Values |
+|---|---|
+| `TeXTarget` | `TeXTarget.Plain`, `TeXTarget.LaTeX`, `TeXTarget.Context` |
+| `TeXFormat` | `TeXFormat.PLAIN`, `TeXFormat.LATEX`, `TeXFormat.CONTEXT` |
+| `TeXEngine` | `TeXEngine.PDF`, `TeXEngine.LUA`, `TeXEngine.XE`, `TeXEngine.LUAMETATEX` |
 
-| Measurement                                       | Rate                                                                                                        |
-|---------------------------------------------------|-------------------------------------------------------------------------------------------------------------|
-| bulk load, ascending keys, inside `db.write`      | about 1.5M records/s (the benchmark loop as a whole: about 1.0M/s)                                          |
-| bulk load, random key order, whole benchmark loop | about 680k records/s                                                                                        |
-| random point read, after compaction (one table)   | about 125k/s                                                                                                |
-| read of a missing key                             | about 750k/s inside the tables' key ranges (bloom filters), over 1M/s outside them                          |
-| `compactAll` of 10M entries                       | 7.3 s (1.4M entries/s)                                                                                      |
-| size on disk                                      | 290 MiB for about 1.1 GB of values (ascending keys)                                                         |
-| reopen                                            | tens of milliseconds                                                                                        |
-| typed `putAll` with 2 indexes (100k documents)    | about 130k docs/s (163k at 300k; 123k in the baseline table)                                                |
-| commits with `Durability.PowerLoss`               | 700/s with one writer, 4.8k/s with eight concurrent writers (group commit), 63k records/s in batches of 100 |
+LaTeX can select a development format:
 
-## Is TreasureMap right for you?
+```kotlin
+val scope = Cartouche().forLaTeX(TeXEngine.LUA, development = true)
+```
 
-**Reach for it when you want:**
+Plain TeX has no development-format option. `TeXTarget.Context` defaults to
+`TeXEngine.LUAMETATEX` and rejects every other engine; plain and LaTeX targets
+reject `LUAMETATEX`. The engine names map to the backend executables as
+follows:
 
-- one persistent store for **every Kotlin target**, with no JNI and no native library
-  to bundle per platform;
-- reads that often **miss** (existence checks, de-duplication), ordered scans and
-  range scans, the strongest cases in the comparison;
-- **small on disk** when values compress, and competitive bulk loads;
-- a real **application-level API** without SQL: typed collections, indexes with an
-  index-aware planner, transactions, snapshots, observable queries;
-- **safety you can check**: checksums everywhere, atomic commits, crash-injection
-  tests, a format contract the tests enforce;
-- **one file** when you need one, switchable with a line.
+| `TeXEngine` | Plain TeX executable | LaTeX executable | ConTeXt executable |
+|---|---|---|---|
+| `PDF` | `pdftex` | `pdflatex` | — |
+| `LUA` | `luatex` | `lualatex` / `dvilualatex` format variant | — |
+| `XE` | `xetex` | `xelatex` | — |
+| `LUAMETATEX` | — | — | `context` |
 
-**Reach for something else when you need:**
+## Dependencies, document classes, and contexts
 
-- the most mature engine at very large scale: RocksDB has leveled compaction, column
-  families, reverse iteration, TTL and a large tuning surface;
-- write-heavy random I/O or random reads over data far larger than memory (about 15%
-  behind RocksDB on unsynced single writes at 1M records, level at 5M; 7 to 25% behind
-  on cache-missing reads);
-- SQL, joins, ad hoc queries, or several processes and writers on one database: use SQLite;
-- the fastest reads and scans with everything on-heap on the JVM: H2 MVStore on data
-  that fits in memory;
-- space back from a portable file, or fast single-file writes (single-file mode serializes
-  all file I/O through one lock: about 40% of the JVM's bulk-load rate);
-- browser persistence (browser builds run on a user-supplied `FileSystem`; nothing
-  survives a page reload).
+| Type | Constructor | Target requirement | Notes |
+|---|---|---|---|
+| `DocumentClass` | `DocumentClass(name, vararg options)` | LaTeX | Option order is preserved |
+| `InputDependency` | `InputDependency(name)` | `TeXTarget.Plain` | Paths are validated |
+| `PackageDependency` | `PackageDependency(name, vararg options)` | `TeXTarget.LaTeX` | Option order is preserved |
+| `ModuleDependency` | `ModuleDependency(name)` | `TeXTarget.Context` | Loaded with `\usemodule` |
+| `EnvironmentFileDependency` | `EnvironmentFileDependency(name)` | `TeXTarget.Context` | Loaded with `\environment` |
+| `ProductDependency` | `ProductDependency(name)` | `TeXTarget.Context` | Loaded with `\product` |
+| `ComponentDependency` | `ComponentDependency(name)` | `TeXTarget.Context` | Loaded with `\component` |
+| `InspectionContext.Environment` | `Environment(name)` | `TeXTarget` | Surrounds the probe |
+| `InspectionContext.Before` | `Before(code)` | `TeXTarget` | Code before the probe |
+| `InspectionContext.After` | `After(code)` | `TeXTarget` | Code after the probe |
+| `InspectionContext.OtherCode` | `OtherCode(code)` | `TeXTarget` | Preamble code |
+| `InspectionContext.Preamble` | `Preamble` | `TeXTarget.LaTeX` | LaTeX only |
+| `InspectionContext.BeforeClass` | `BeforeClass` | `TeXTarget.LaTeX` | Runs before `\documentclass` |
 
-**A fair summary.** TreasureMap is a good fit for Kotlin Multiplatform applications that want one embedded
-store with typed collections and indexes, and which read ordered or look up keys that are often absent,
-with competitive speed and nothing native to ship. It is not trying to replace RocksDB for very large
-write-heavy services, SQLite for relational data, or an in-memory structure when the data fits in the heap.
+Environment, before, and after contexts are composed around the probe in
+caller order; post-probe actions are emitted in reverse order. For ConTeXt,
+environment contexts become `\start<name>` and `\stop<name>` control
+sequences, module, environment-file, product, and component dependencies are
+emitted in caller order before `\starttext`, and `OtherCode` is placed before
+the document body. With `BeforeClass`, the first-party engine loads caller
+package dependencies in caller order before the probe and before
+`\documentclass`. Common contexts are valid in every target scope; `Preamble`,
+`BeforeClass`, and LaTeX dependencies are accepted only by LaTeX scopes at
+compile time. `ModuleDependency`, `EnvironmentFileDependency`,
+`ProductDependency`, and `ComponentDependency` are accepted only by ConTeXt
+scopes.
+
+```kotlin
+val scope =
+    Cartouche()
+        .forLaTeX(TeXEngine.PDF)
+        .withClass(DocumentClass("article", "11pt"))
+        .withDependency(PackageDependency("amsmath", "fleqn"))
+        .withContext(InspectionContext.Environment("itemize"))
+        .withContext(InspectionContext.Before("\\message{before}"))
+        .withContext(InspectionContext.After("\\message{after}"))
+        .withContext(InspectionContext.Preamble)
+```
+
+## Queries
+
+`Query<in T>` is the sealed request type. Its `kind` property returns the
+stable `QueryKind`, `requiresLaTeX` remains runtime metadata, and the target
+requirement `T` controls which scopes accept the query at compile time. Common
+queries use `Query<TeXTarget>`; origin and source queries use
+`Query<TeXTarget.SourceCapable>`; LaTeX-only queries use
+`Query<TeXTarget.LaTeX>`. The public `TeXTarget.SourceCapable` marker is
+implemented by `TeXTarget.Plain`, `TeXTarget.LaTeX`, and `TeXTarget.Context`.
+All three scopes and sessions accept `Query.Origin` and `Query.Source`; the
+first-party engine provides plain-TeX discovery and the transitional `texdef`
+backend reports plain origin/source as unsupported. ConTeXt supports the common
+queries plus `Origin` and `Source`.
+
+| Query | `QueryKind` | Target requirement | Result | Purpose |
+|---|---|---|---|---|
+| `Query.Inspect` | `INSPECT` | `Query<TeXTarget>` | `QueryResult.Inspect` | All applicable facts about a control sequence |
+| `Query.Meaning` | `MEANING` | `Query<TeXTarget>` | `QueryResult.Meaning` | A control sequence's TeX meaning |
+| `Query.Value` | `VALUE` | `Query<TeXTarget>` | `QueryResult.Value` | A control sequence's current TeX value |
+| `Query.Origin` | `ORIGIN` | `Query<TeXTarget.SourceCapable>` | `QueryResult.Origin` | File where a control sequence was first defined |
+| `Query.Source` | `SOURCE` | `Query<TeXTarget.SourceCapable>` | `QueryResult.Source` | Source excerpt defining a control sequence |
+| `Query.EnvironmentEndpoints` | `ENVIRONMENT_ENDPOINTS` | `Query<TeXTarget>` | `QueryResult.EnvironmentEndpoints` | A begin/end environment endpoint pair |
+| `Query.PGFKey` | `PGF_KEY` | `Query<TeXTarget.LaTeX>` | `QueryResult.PGFKey` | Handler implementing a PGF key path |
+| `Query.DefinitionCatalog` | `DEFINITION_CATALOG` | `Query<TeXTarget>` | `QueryResult.DefinitionCatalog` | A catalog of definitions |
+| `Query.ComponentMetadata` | `COMPONENT_METADATA` | `Query<TeXTarget>` | `QueryResult.ComponentMetadata` | Package, class, product, or component metadata |
+
+For ConTeXt targets, environment-endpoint lookup addresses `\start<name>` and
+`\stop<name>`. ConTeXt origin and source discovery covers selected modules,
+environment files, products, and components, caller-provided context code,
+dynamically loaded source files reported by LMTX in load order, and preloaded
+base-format definitions whose exact declaration can be located in the loaded
+format sources. Preloaded resolution follows the running format's build log and
+is a strict fallback after dynamic and caller-context sources; primitives and
+generated commands without a locatable declaration return `NOT_FOUND`.
+Composite facts retain their meaning and value alongside those failures.
+`Query.ComponentMetadata` is accepted by LaTeX scopes for `PACKAGE`/`CLASS`
+and by ConTeXt scopes for `PRODUCT`/`COMPONENT`; a target/kind mismatch is
+rejected before backend execution.
+
+For plain TeX targets, the first-party engine backend resolves origin and
+source from selected inputs, recorder/load-order files, caller context code in
+the generated inspection document, and preloaded plain-format sources
+(`plain.tex` plus an optional engine format source). Primitives and generated
+definitions without a locatable declaration return `NOT_FOUND`, and the
+transitional `texdef` backend reports plain origin/source as unsupported.
+
+### Control sequences
+
+`ControlSequence` accepts a name with or without one leading backslash and
+canonicalizes it: `ControlSequence("\\section")` and
+`ControlSequence("section")` compare equal and have canonical `name ==
+"section"`. `toString()` returns the conventional leading-backslash spelling.
+Names reject blank values, whitespace, control characters, embedded
+backslashes, and multi-character `#` or `^` prefixes reserved as query
+modifiers; single-character control symbols remain valid.
+
+```kotlin
+val section = ControlSequence("\\section")
+check(section.name == "section")
+check(section == ControlSequence("section"))
+```
+
+Every query can be executed alone or in an ordered batch:
+
+```kotlin
+val report =
+    scope.executeAll(
+        listOf(
+            Query.EnvironmentEndpoints("itemize"),
+            Query.PGFKey("/tikz/draw", PGFKeyMode.EXACT),
+            Query.DefinitionCatalog(
+                scope = DefinitionCatalogScope.SESSION,
+                detail = DefinitionCatalogDetail.FULL,
+            ),
+            Query.ComponentMetadata("amsmath", ComponentKind.PACKAGE),
+        ),
+    )
+```
+
+`Query.PGFKey` uses `PGFKeyMode.COMMON` by default or
+`PGFKeyMode.EXACT` for an exact handler suffix.
+
+```kotlin
+val key =
+    Query.PGFKey(
+        path = "/tikz/draw",
+        mode = PGFKeyMode.EXACT,
+    )
+```
+
+The corresponding unified DSL helper is `pgfKey`:
+
+```kotlin
+val report =
+    cartouche {
+        latex {
+            pgfKey(
+                path = "/tikz/draw",
+                mode = PGFKeyMode.EXACT,
+            )
+        }
+    }
+```
+
+The first-party engine loads the `pgfkeys` machinery for a PGF-key query. If
+the session already depends on `pgfkeys`, its options and caller order are
+preserved and no duplicate package is introduced. A dependency named `pgf`
+remains an ordinary caller dependency.
+
+### Definition catalogs
+
+`Query.DefinitionCatalog` has three independent axes:
+
+| Axis | Values | Meaning |
+|---|---|---|
+| `DefinitionCatalogScope` | `SELECTED_COMPONENTS`, `SESSION` | Restrict definitions to the selected class/packages, or collect them throughout the session |
+| `DefinitionVisibility` | `USER_LEVEL`, `COMPLETE` | Include conventional user-level names, or every discovered name |
+| `DefinitionCatalogDetail` | `NAMES`, `MEANINGS`, `FULL` | Return names only, names and meanings, or names, meanings, and available source excerpts |
+
+The axes are independent. For example, a complete catalog over the whole
+session with names only is a valid combination. `USER_LEVEL` excludes names
+containing `@`; `COMPLETE` does not.
+
+`SELECTED_COMPONENTS` restricts the first-party catalog to the selected LaTeX
+class and packages, the selected plain-TeX inputs, or the selected ConTeXt
+modules, environment files, products, and components. `SESSION` additionally
+includes definitions from loaded recorder inputs and caller-provided context
+code. Cartouche's own generated protocol helpers are not reported as session
+definitions.
+
+```kotlin
+val catalog =
+    Query.DefinitionCatalog(
+        scope = DefinitionCatalogScope.SESSION,
+        visibility = DefinitionVisibility.COMPLETE,
+        detail = DefinitionCatalogDetail.NAMES,
+    )
+```
+
+A catalog can also carry `ignoredCommands` and `ignoredPatterns`.
+
+### Component metadata
+
+`Query.ComponentMetadata` reports a package's, class's, product's, or
+component's version, date, description, and defining file. Every metadata fact
+is independently optional. A valid declaration without optional information is
+a successful result with absent facts, not a failure. For LaTeX
+`PACKAGE`/`CLASS`, the first-party engine reads the declaration positionally:
+an optional date, then an optional version, then the description. For ConTeXt
+`PRODUCT`/`COMPONENT`, the declaring file must contain `\startproduct` or
+`\startcomponent` for the requested name in bracketed or space-delimited form;
+the optional version, date, and description remain absent. A missing file is
+`NOT_FOUND`; a present file without a matching declaration is
+`MALFORMED_OUTPUT`. A target/kind mismatch is rejected by session validation.
+
+```kotlin
+val result = scope.execute(Query.ComponentMetadata("amsmath", ComponentKind.PACKAGE))
+if (result is QueryResult.ComponentMetadata) {
+    val version = result.version
+    val date = result.date
+    val description = result.description
+    val file = result.file
+}
+```
+
+## Inspect results and partial facts
+
+`Query.Inspect` requests all applicable facts in this order:
+
+1. meaning;
+2. value;
+3. origin;
+4. source.
+
+`QueryResult.Inspect` exposes those facts as `meaning`, `value`, `origin`, and
+`source`. Each fact is a `FactResult`:
+
+- `FactResult.Success` contains the obtained value;
+- `FactResult.Unsupported` says that the selected backend deliberately does
+  not provide that fact;
+- `FactResult.Failure` contains an `InspectionDiagnostic` for an actual
+  failure.
+
+Partial results are retained. One failed fact does not discard the facts that
+were obtained successfully. An unsupported fact is not an actual failure and
+does not make `hasFailure` true. An actual `FactResult.Failure` does make the
+composite result, and therefore a containing `QueryReport`, report
+`hasFailure == true`.
+
+A whole query that the selected backend cannot represent is returned as
+`QueryResult.Failure` with an `UNSUPPORTED` diagnostic. Unlike an unsupported
+fact inside a composite result, the requested query did not complete, so this
+top-level failure does make `hasFailure` true.
+
+```kotlin
+val result = scope.execute(Query.Inspect(ControlSequence("section")))
+
+if (result is QueryResult.Inspect) {
+    val meaning = result.meaning
+    val value = result.value
+    val origin = result.origin
+    val source = result.source
+}
+```
+
+`SourceExcerpt.location` is an optional `SourceLocation`, so a source answer
+may contain source text without a recoverable file and line. Origin and source
+queries are available for plain TeX, LaTeX, and ConTeXt targets; plain-TeX
+lookup requires the first-party engine backend, while the transitional
+`texdef` backend reports plain origin/source as unsupported. For ConTeXt and
+plain-TeX caller context code, the recovered location points at the temporary
+generated inspection document.
+
+### Result types and reports
+
+Every `QueryResult` exposes the answered `query` (`Query<*>`) and a
+`hasFailure` flag:
+
+| `QueryResult` variant | Additional fields |
+|---|---|
+| `Meaning` | `text: String` |
+| `Value` | `text: String` |
+| `Origin` | `origin: DefinitionOrigin` (`fileName`, `path`) |
+| `Source` | `excerpt: SourceExcerpt` (`text`, optional `location: SourceLocation`) |
+| `Inspect` | `meaning`, `value`, `origin`, `source`: `FactResult` values |
+| `EnvironmentEndpoints` | `begin`, `end`: `EnvironmentEndpoint` values |
+| `PGFKey` | `handler: ControlSequence`; `meaning`, `origin`, `source`: `FactResult` values |
+| `DefinitionCatalog` | `files: List<DefinitionFile>`; each file has `origin` and ordered `definitions: List<DefinitionEntry>` |
+| `ComponentMetadata` | nullable `version`, `date`, `description`, `file` |
+| `Failure` | `diagnostic: InspectionDiagnostic`; `hasFailure == true` |
+
+`FactResult` distinguishes deliberate backend gaps from actual failures:
+
+| `FactResult` variant | Payload | Meaning |
+|---|---|---|
+| `Success(value)` | obtained value | The fact was established |
+| `Unsupported(message)` | explanation | The backend deliberately does not provide the fact |
+| `Failure(diagnostic)` | `InspectionDiagnostic` | The backend attempted the fact and failed |
+
+`QueryReport` wraps an ordered batch:
+
+| Property | Type | Meaning |
+|---|---|---|
+| `session` | `InspectionSession` | Session used for the batch |
+| `results` | `List<QueryResult>` | One result per query in query order |
+| `failures` | `List<QueryResult.Failure>` | Top-level failed queries only |
+| `diagnostics` | `List<InspectionDiagnostic>` | Diagnostics from top-level and composite failures |
+| `hasFailure` | `Boolean` | True when any result contains an actual failure |
+
+```kotlin
+val report = scope.executeAll(listOf(Query.Meaning(ControlSequence("section"))))
+if (report.hasFailure) {
+    report.failures.forEach { failure -> println(failure.diagnostic.message) }
+    report.diagnostics.forEach { diagnostic -> println(diagnostic.message) }
+}
+```
+
+`InspectionDiagnostic` carries `kind`, `message`, and an optional backend
+`exitCode`. Failure kinds are:
+
+| `InspectionFailureKind` | Meaning |
+|---|---|
+| `COMPILE_ERROR` | The generated TeX document did not compile |
+| `TOOL_ERROR` | The backend failed or rejected its arguments |
+| `NOT_FOUND` | The requested information was absent from the answer |
+| `MALFORMED_OUTPUT` | The answer did not match Cartouche's expected shape |
+| `MISSING_ASSET` | A required package, class, input, engine, or tool was unavailable |
+| `UNSUPPORTED` | The selected backend does not support the requested capability |
+
+## Target-scoped DSL
+
+The outer `CartoucheDslScope` selects exactly one target. Each target has its
+own receiver, so a LaTeX-only operation cannot be called on a plain-TeX block.
+Configuration and queries are collected in the block, and the queries run
+after the outer block returns.
+
+```kotlin
+val report =
+    cartouche {
+        latex(engine = TeXEngine.LUA) {
+            documentClass("article", "11pt")
+            usePackage("amsmath")
+            environment("itemize")
+            inspect("section")
+            meaning("textwidth")
+            origin("section")
+            source("section")
+        }
+    }
+```
+
+`ContextScope` exposes `module`, `environmentFile`, `product`, `component`,
+`environment`, `before`, `after`, `otherCode`, `texOption`,
+`temporaryDirectory`, and the query helpers `inspect`, `meaning`, `value`,
+`origin`, `source`, `environmentEndpoints`, `definitions`, and
+`componentMetadata`.
+
+`LaTeXScope` exposes `documentClass`, `usePackage`, `environment`, `before`,
+`after`, `otherCode`, `preamble`, `beforeClass`, `texOption`,
+`temporaryDirectory`, and the query helpers `inspect`, `meaning`, `value`,
+`origin`, `source`, `environmentEndpoints`, `pgfKey`, `definitions`, and
+`componentMetadata`.
+
+`PlainTeXScope` exposes only operations valid on plain TeX. `LaTeXScope` adds
+LaTeX-only configuration and query helpers:
+
+| Operation | `PlainTeXScope` | `LaTeXScope` | `ContextScope` |
+|---|---|---|---|
+| `input(name)` | yes | — | — |
+| `documentClass(name, vararg options)` | — | yes | — |
+| `usePackage(name, vararg options)` | — | yes | — |
+| `module(name)` | — | — | yes |
+| `environmentFile(name)` | — | — | yes |
+| `product(name)` | — | — | yes |
+| `component(name)` | — | — | yes |
+| `environment(name)` | yes | yes | yes |
+| `before(code)`, `after(code)`, `otherCode(code)` | yes | yes | yes |
+| `preamble()`, `beforeClass()` | — | yes | — |
+| `texOption(option)` | yes | yes | yes |
+| `temporaryDirectory(directory)` | yes | yes | yes |
+| `inspect`, `meaning`, `value` | yes | yes | yes |
+| `origin`, `source` | — | yes | yes |
+| `environmentEndpoints(name)` | yes | yes | yes |
+| `pgfKey(path, mode)` | — | yes | — |
+| `definitions(...)` | yes | yes | yes |
+| `componentMetadata(...)` | — | yes | yes |
+
+Plain-TeX example:
+
+```kotlin
+val report =
+    cartouche {
+        plainTeX(engine = TeXEngine.PDF) {
+            input("answers.tex")
+            before("\\message{probe}")
+            meaning("noindent")
+            value("hsize")
+        }
+    }
+```
+
+ConTeXt example with the first-party backend:
+
+```kotlin
+val report =
+    cartoucheWithBackend(engineBackend) {
+        context {
+            module("mymodule")
+            environmentFile("myenv.tex")
+            product("myproduct.tex")
+            component("mycomponent.tex")
+            environment("itemize")
+            meaning("section")
+            value("textwidth")
+            origin("section")
+            source("section")
+        }
+    }
+```
+
+There is no flat generic `query(Query)` helper that can bypass target
+validation.
+
+## TeX options and temporary files
+
+TeX options are opaque argv elements. Cartouche preserves their order and
+does not invoke a shell, split whitespace, or reinterpret an option string.
+
+```kotlin
+val scope =
+    Cartouche()
+        .forPlainTeX()
+        .withTexOptions(listOf("-file-line-error", "job name=with space"))
+```
+
+Each list element remains exactly one argument. The first-party engine can
+preserve these arguments. The transitional backend reports the query as
+unsupported when its external `texdef` grammar cannot preserve them; it does
+not silently split or rewrite them.
+
+The session's `temporaryDirectory` is separate from the TeX working
+directory. It receives the generated inspection document, while the engine
+continues to run in its configured working directory. Caller-supplied job-name
+and output-directory arguments are preserved exactly; the first-party engine
+also follows their effective values when locating and cleaning recorder
+output.
+
+## Backend selection and the SPI
+
+`InspectionBackend` is the backend-neutral SPI. A backend receives the
+complete `InspectionSession` and one `Query`, and returns one `QueryResult`.
+It also reports its name, version, availability, and machine-readable
+`BackendCapabilities`.
+
+| `InspectionBackend` member | Type | Purpose |
+|---|---|---|
+| `name` | `String` | Stable backend name |
+| `execute(session, query)` | `QueryResult` | Execute one query (`Query<*>`) for one session |
+| `version()` | `String` | Report the backend's version |
+| `isAvailable()` | `Boolean` | Report whether the backend can currently be reached |
+| `capabilities()` | `BackendCapabilities` | Report formats, engines, queries, and optional features |
+
+| `BackendCapabilities` field | Type | Meaning |
+|---|---|---|
+| `backendName`, `backendVersion` | `String` | Backend identity and version |
+| `available` | `Boolean` | Whether the backend is reachable |
+| `formats` | `Set<TeXFormat>` | Supported target formats |
+| `engines` | `Set<TeXEngine>` | Supported TeX engines |
+| `queries` | `Set<QueryKind>` | Supported query kinds |
+| `features` | `Set<BackendFeature>` | Optional capabilities beyond core queries |
+
+`BackendFeature` values are `SESSION_CATALOG` (session-wide definition
+catalogs), `EXACT_TEX_OPTIONS` (each `texOptions` element preserved exactly),
+`TEMPORARY_DIRECTORY` (a separate inspection-artifact directory), and
+`SHELL_ESCAPE` (TeX shell escape). Origin and source are core source-capable
+target queries, not optional features.
+
+Select a custom implementation through the existing factories:
+
+```kotlin
+val scope = Cartouche.withBackend(MyBackend()).forLaTeX()
+val result = scope.execute(Query.Meaning(ControlSequence("section")))
+
+val report =
+    cartoucheWithBackend(MyBackend()) {
+        latex {
+            meaning("section")
+        }
+    }
+```
+
+Custom backends implement the unified backend SPI directly; the
+[`cartouche-examples`](cartouche-examples) project contains a compiled
+`ExampleBackend`. The façade also exposes its selected backend's status:
+
+| `Cartouche` member | Type | Meaning |
+|---|---|---|
+| `backendVersion` | `String` | Selected backend's reported version |
+| `isAvailable` | `Boolean` | Whether the selected backend can currently be reached |
+| `capabilities` | `BackendCapabilities` | Selected backend's full capability report |
+
+### First-party engine configuration
+
+`TeXEngineBackend` accepts a `ProcessRunner` and either individual host
+settings or a `TeXEngineConfiguration`:
+
+| `TeXEngineConfiguration` field | Default | Meaning |
+|---|---|---|
+| `executables` | `TeXEngineExecutables()` | Physical engine executables |
+| `kpseWhich` | `"kpsewhich"` | Asset-inventory tool |
+| `workingDirectory` | `null` | Directory in which TeX runs and writes |
+| `timeout` | `null` | Maximum duration of each host-side process |
+
+| `TeXEngineExecutables` field | Default |
+|---|---|
+| `pdfTeX` | `"pdftex"` |
+| `luaTeX` | `"luatex"` |
+| `xeTeX` | `"xetex"` |
+| `context` | `"context"` |
+
+```kotlin
+val backend =
+    TeXEngineBackend(
+        runner = RheaProcessRunner(),
+        configuration =
+            TeXEngineConfiguration(
+                executables = TeXEngineExecutables(luaTeX = "/opt/texbin/luatex"),
+                workingDirectory = "/work/project",
+                timeout = 30.seconds,
+            ),
+    )
+```
+
+The other public constructor forms are `TeXEngineBackend(runner)`,
+`TeXEngineBackend(runner, executables)`,
+`TeXEngineBackend(runner, executables, workingDirectory, timeout)`, and the
+event-sink variants.
+
+### Optional caching face
+
+The published `cartouche-cache` module wraps any `InspectionBackend` without
+changing the API or result model:
+
+```kotlin
+val backend =
+    CachedInspectionBackend(
+        delegate = TeXEngineBackend(RheaProcessRunner()),
+        cache = FileInspectionCache(
+            directory = "/tmp/cartouche-cache",
+            timeToLive = 24.hours,
+            maxBytes = 64L * 1024 * 1024,
+        ),
+    )
+val cartouche = Cartouche.withBackend(backend)
+```
+
+`InspectionCache` is the backend-neutral port. `InMemoryInspectionCache`
+keeps answers in process memory with TTL and byte-budget eviction;
+`FileInspectionCache` persists checksummed entries with atomic replacement,
+bounded storage, TTL expiry, and explicit invalidation; both existing APIs
+remain intact. `TreasureMapInspectionCache` is the stamp-validated persistent
+store used by the CLI:
+
+```kotlin
+val cache =
+    TreasureMapInspectionCache(
+        directory = Homeport.app("cartouche", namespace = "IoT").cache("v1")
+            ?: return,
+    )
+val backend = CachedInspectionBackend(delegate, cache)
+```
+
+It stores entries in a TreasureMap database, marks them with cache schema and
+backend version, and validates file stamps for session dependencies and
+recorded source/origin files without a TTL. Lookups are read-only and degrade
+to misses when missing, stale, corrupt, or locked; writes use the
+single-writer claim, self-heal a corrupt directory once, and otherwise continue
+uncached. Cache keys are derived deterministically from backend identity, the
+complete session, and the query. Cache failures degrade to misses.
+`invalidate(controlSequence)` and `invalidateAll()` provide explicit
+invalidation; successful answers and deterministic `NOT_FOUND` failures are
+cached, while process exceptions and compile/tool/missing-asset/malformed
+failures are not.
+
+The first-party engine can additionally reuse positive host probe facts across
+invocations through `EngineProbeCache`:
+
+```kotlin
+val probeCache = TreasureMapProbeCache(
+    directory = Homeport.app("cartouche", namespace = "IoT").cache("v1")
+        ?: return,
+)
+val backend = TeXEngineBackend(RheaProcessRunner(), probeCache)
+```
+
+`TreasureMapProbeCache` stores only positive executable resolutions, version
+probes, individual Kpathsea lookups, and complete ConTeXt source-lookup batches
+in a separate `probes` collection under the same root. Entries carry
+deterministic keys, schema marker `cartouche-engine-probe/1`, observed file
+stamps, and an allowlisted environment snapshot. Read-only lookups treat
+missing, stale, corrupt, or mismatched entries as misses, cached paths are
+revalidated for executable/tool identity and readability, and writes use the
+single-writer claim with self-healing and graceful fallback. There is no
+time-based expiry, and negative probe outcomes are never persisted.
+
+### Benchmarks
+
+In-process cache microbenchmarks live in the non-published
+`cartouche-benchmarks` module and use JMH:
+
+```shell
+./gradlew :cartouche-benchmarks:jmh
+```
+
+End-to-end CLI benchmarks use the reproducible `hyperfine` script:
+
+```shell
+scripts/benchmarks/cli.sh /path/to/cartouche build/benchmarks/cli.json
+```
+
+The full inspection benchmark comparisons require an installed TeX system;
+startup measurements do not. Benchmarks are opt-in and are not part of the
+ordinary CI gates.
+
+The default `RheaProcessRunner` delegates process execution to
+[Rhea](https://gitlab.com/islandoftex/libraries/rhea). It preserves standard
+output, standard error, and the exit code, and closes child standard input by
+default.
+
+```kotlin
+val cartouche = Cartouche(RheaProcessRunner("/opt/texbin/texdef"))
+```
+
+### Process boundary
+
+| Type | Fields | Meaning |
+|---|---|---|
+| `ProcessCommand` | `arguments`, optional `executable`, `standardInput`, `workingDirectory`, `timeout` | One shell-free process invocation |
+| `ProcessResult` | `exitCode`, `standardOutput`, `standardError` | Captured command result |
+| `ProcessRunner` | `run(command): ProcessResult` | Injectable process boundary |
+
+```kotlin
+// Command arguments are already separate argv elements; no shell runs.
+val runner = ProcessRunner { ProcessResult(exitCode = 0, standardOutput = "", standardError = "") }
+val scope = Cartouche(runner).forPlainTeX()
+```
+
+`ProcessCommand` and `ProcessRunner` are public so applications and tests can
+replace the process boundary. The first-party engine uses the same port for
+`kpsewhich`, version probes, and the selected TeX engine.
+
+## Process failures and lifecycle events
+
+| Exception | Meaning |
+|---|---|
+| `ProcessUnavailableException` | The external command could not be launched; subtype of `ProcessException` |
+| `ProcessException` | Timeout, interruption, destruction, or host-side capture failure after launch |
+| `InvalidRequestException` | Session or query validation failed before backend execution |
+
+A command that cannot be launched raises `ProcessUnavailableException`, which
+is a subtype of `ProcessException`. Timeouts, interruptions, destruction, and
+host-side capture failures remain ordinary `ProcessException` values:
+
+```kotlin
+try {
+    scope.execute(query)
+} catch (failure: ProcessUnavailableException) {
+    reportUnavailableCommand(failure)
+} catch (failure: ProcessException) {
+    reportProcessBoundaryFailure(failure)
+}
+```
+
+For structured observability, inject an `InspectionEventSink`. It receives
+typed process, asset, protocol, and cleanup events in backend-operation order;
+the default sink is a no-op. Events never contain command lines, arguments,
+paths, or TeX output, and the API adds no logging dependency:
+
+```kotlin
+val events = mutableListOf<InspectionEvent>()
+val backend =
+    TeXEngineBackend(
+        runner = RheaProcessRunner(),
+        eventSink = InspectionEventSink { event -> events += event },
+    )
+```
+
+The transitional backend accepts a sink in the same way with
+`TexdefBackend(runner, eventSink)`.
+
+| `InspectionEvent` | Payload | Phases / kinds |
+|---|---|---|
+| `Process` | `phase`, optional `exitCode` | `STARTED`, `COMPLETED`, `FAILED` |
+| `Asset` | `kind`, `phase` | Kinds: `ENGINE`, `KPATHSEA`, `DOCUMENT_CLASS`, `PACKAGE`, `INPUT`, `WORKING_DIRECTORY`, `TEMPORARY_DIRECTORY`, `FORMAT_SOURCE`; phases: `RESOLVED`, `MISSING` |
+| `Protocol` | `phase` | `PARSED`, `FAILED` |
+| `Cleanup` | `phase` | `COMPLETED`, `FAILED` |
+
+## Transitional `texdef` boundaries
+
+The default backend is transitional by design. The public API remains
+backend-neutral, but the external tool's grammar remains the authority.
+
+| Capability | `TexdefBackend` | `TeXEngineBackend` |
+|---|---|---|
+| Target formats | Plain TeX, LaTeX | Plain TeX, LaTeX, ConTeXt |
+| Engines | pdf, lua, xe | pdf, lua, xe, luametatex (ConTeXt only) |
+| Core query kinds | All public query kinds | All public query kinds |
+| `SESSION_CATALOG` | no | yes |
+| `EXACT_TEX_OPTIONS` | no | yes |
+| `TEMPORARY_DIRECTORY` | no | yes |
+| `SHELL_ESCAPE` | no | no |
+
+`TexdefBackend` can be constructed directly too:
+
+```kotlin
+val backend = TexdefBackend(RheaProcessRunner("/opt/texbin/texdef"))
+val scope = Cartouche.withBackend(backend).forLaTeX()
+```
+
+In particular:
+
+- external origin and source modes are available only for LaTeX with the
+  transitional backend; plain-TeX origin and source are implemented by the
+  first-party engine and reported as unsupported by `texdef` without running
+  the external tool. The transitional backend rejects ConTeXt targets
+  completely. Plain `Query.Inspect` and `Query.EnvironmentEndpoints` results
+  report origin and source as unsupported facts under `texdef`;
+- the external PGF modes expose handler names and meanings, but do not provide
+  structured PGF origin and source facts;
+- environment endpoint lookup is typed as a begin/end pair, while optional
+  origin and source facts depend on what the backend can establish;
+- external listing and version modes are represented by typed catalog and
+  metadata queries, without treating human-readable output as a stable
+  serialization;
+- exact opaque TeX options are unsupported when the external grammar cannot
+  preserve them;
+- ConTeXt targets are rejected with `InvalidRequestException` and no process is
+  started; use the first-party engine backend for ConTeXt, without silent
+  backend switching.
+
+Unsupported is not silently replaced by a guessed answer. See the normative
+[`texdef` parity ledger](docs/texdef-parity.md) for the capability-by-
+capability contract and its clean-room boundary.
+
+## Compile-tested examples
+
+The [`cartouche-examples`](cartouche-examples) project contains compiled
+versions of the target-scoped fluent, DSL, first-party engine, direct-session,
+contexts, batch-report, process-runner, ConTeXt, and backend-SPI examples. It is
+not published; the normal `assemble` lifecycle compiles it on every supported
+build.
+
+## Testing and coverage
+
+The required automated tests use an injected `ProcessRunner` or
+`InspectionBackend`; they never require TeX Live or invoke `texdef` or a TeX
+engine. Ordinary, CI, coverage, and publication test paths are TeX-system-
+free.
+
+The engine suite also uses a resource-backed corpus covering meanings, values,
+LaTeX and ConTeXt source discovery and origins, protocol failures,
+dependencies, contexts, and the supported targets and engines. Cache tests are
+TeX-free and cover memory/file storage, codecs, checksums, eviction, TTL,
+corruption, invalidation, concurrent access, cache-failure degradation, positive
+probe caching, revalidation, environment snapshots, and shared-root collection
+isolation. The
+CLI suite is mock-based and covers Unicode and glyph policies, encoding
+detection, Windows UTF-8 stream decisions, delayed spinner cleanup, rounded
+panels, ruled tables, status glyphs, clickable paths, interactive diagnostics,
+golden decorated/ASCII/pipe/JSON snapshots, strict UTF-8 request loading,
+POSIX file/stdin byte boundaries, editor status mapping, environment access,
+and generated native version wiring on the host native target. CI extracts and
+smoke-tests the built JVM distribution on Java 21 and Java 11 plus the built
+Linux x64 native executable without invoking TeX, and validates the other
+native archive layouts.
+
+An opt-in JVM task validates the first-party engine against an installed TeX
+installation, including a dedicated ConTeXt LMTX contract test when
+`luametatex` and a `context` executable resolving to the LMTX (`mkxl`) target
+are available:
+
+```shell
+CARTOUCHE_LIVE_TEX=true ./gradlew :cartouche-engine:texEngineContractTest
+```
+
+The live ConTeXt CLI checks use the same opt-in switch:
+
+```shell
+CARTOUCHE_LIVE_TEX=true ./gradlew :cartouche-cli:jvmTest --tests '*ContextCliLiveTest'
+```
+
+These tasks are outside `allTests`, `check`, CI, coverage, and publication
+paths. They skip unless `CARTOUCHE_LIVE_TEX` is exactly `true`. The normative
+capability comparison is the [`texdef` parity ledger](docs/texdef-parity.md).
+
+Kover enforces these minimums for the JVM suite:
+
+| Coverage unit | Minimum |
+|---|---:|
+| Line | 95% |
+| Branch | 90% |
+| Instruction | 95% |
+
+See [`docs/design.md`](docs/design.md) for the API contract, architecture,
+process boundary, and testing policy.
+
+## Platforms
+
+The library follows the Island of TeX's standard Kotlin Multiplatform target
+set:
+
+- JVM (Java 11 bytecode)
+- Linux x64
+- Linux ARM64
+- macOS ARM64
+- Windows x64
+
+The default façade's external process boundary is provided by Rhea. The
+first-party engine backend accepts any compatible runner through its public
+constructor. The modern CLI ships as a JVM distribution ZIP for Java 11 or
+newer and as native distribution ZIPs for Linux x64, Linux ARM64, macOS ARM64,
+and Windows x64.
 
 ## License
 
-This project is licensed under the [New BSD License](https://opensource.org/licenses/BSD-3-Clause).
-
-[Okio]: https://square.github.io/okio/
-[kotlinx.coroutines]: https://github.com/Kotlin/kotlinx.coroutines
-[kotlinx.serialization]: https://github.com/Kotlin/kotlinx.serialization
-[atomicfu]: https://github.com/Kotlin/kotlinx-atomicfu
+This library is licensed under the
+[New BSD License](https://opensource.org/licenses/BSD-3-Clause).

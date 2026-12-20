@@ -1,0 +1,2 @@
+@@CARTOUCHE-PROTOCOL/1:{{identifier}}:ASSET-MISSING:package:missingpackage.sty@@
+@@CARTOUCHE-PROTOCOL/1:{{identifier}}:DONE@@

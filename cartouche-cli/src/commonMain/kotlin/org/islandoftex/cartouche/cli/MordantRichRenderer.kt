@@ -1,0 +1,458 @@
+// SPDX-License-Identifier: BSD-3-Clause
+package org.islandoftex.cartouche.cli
+
+import com.github.ajalt.mordant.rendering.BorderType
+import com.github.ajalt.mordant.rendering.TextStyle
+import com.github.ajalt.mordant.table.Borders
+import com.github.ajalt.mordant.table.table
+import org.islandoftex.cartouche.DefinitionCatalogDetail
+import org.islandoftex.cartouche.DefinitionOrigin
+import org.islandoftex.cartouche.FactResult
+import org.islandoftex.cartouche.InspectionDiagnostic
+import org.islandoftex.cartouche.QueryResult
+import org.islandoftex.cartouche.SourceExcerpt
+
+/**
+ * Rich interactive renderer for Cartouche's structured query results.
+ *
+ * It renders rounded key/value panels, source panels, environment endpoint
+ * panels, ruled definition tables, status glyphs, clickable paths, and
+ * multi-result headings. Stable plain text and JSON never pass through this
+ * renderer.
+ */
+@Suppress("TooManyFunctions")
+internal class MordantRichRenderer(
+    private val theme: MordantTheme,
+    private val glyphs: TerminalGlyphs,
+) {
+    /** Renders all result blocks with subtle headings for multi-result batches. */
+    fun renderResults(results: List<QueryResult>): String {
+        val multiple = results.size > 1
+        return results.joinToString("\n\n") { result ->
+            renderResult(result, multiple)
+        }
+    }
+
+    /** Renders semantic diagnostics as a compact failure panel. */
+    fun renderDiagnostics(diagnostics: List<InspectionDiagnostic>): String {
+        if (diagnostics.isEmpty()) {
+            return ""
+        }
+        val title = "${glyphs.failure} Failure"
+        val lines =
+            diagnostics.joinToString("\n") { diagnostic ->
+                theme.failure(diagnosticSummaryLine(diagnostic))
+            }
+        return theme.panel(title, lines, borderTone = theme.failureStyle, titleTone = theme.failureStyle)
+    }
+
+    /** Renders a titled key/value panel for capabilities, version, or metadata. */
+    fun renderPanel(
+        title: String,
+        rows: List<Pair<String, String>>,
+    ): String {
+        val formatted =
+            formatRows(
+                rows.map { (key, value) ->
+                    PanelRow(key, value, theme.labelStyle)
+                },
+            )
+        return theme.panel(title, formatted)
+    }
+
+    private fun renderResult(
+        result: QueryResult,
+        multiple: Boolean,
+    ): String {
+        val block = renderBlock(result)
+        return if (multiple && hasSimpleHeading(result)) {
+            "${theme.label(result.queryLabel())}\n$block"
+        } else {
+            block
+        }
+    }
+
+    private fun renderBlock(result: QueryResult): String =
+        when (result) {
+            is QueryResult.Meaning -> renderMeaning(result)
+            is QueryResult.Value -> "${theme.label("value:")} ${result.text}"
+            is QueryResult.Origin -> "${theme.label("origin:")} ${clickablePath(result.origin)}"
+            is QueryResult.Source -> renderSourcePanel(result)
+            is QueryResult.Inspect -> renderInspectPanel(result)
+            is QueryResult.EnvironmentEndpoints -> renderEnvironmentPanels(result)
+            is QueryResult.PGFKey -> renderPgfPanel(result)
+            is QueryResult.DefinitionCatalog -> renderCatalog(result)
+            is QueryResult.ComponentMetadata -> renderMetadataPanel(result)
+            is QueryResult.Failure -> theme.failure(diagnosticSummaryLine(result.diagnostic))
+        }
+
+    private fun renderMeaning(result: QueryResult.Meaning): String =
+        "${theme.label("meaning:")} ${result.query.controlSequence} " +
+            "${theme.accent(glyphs.arrow)} ${result.text}"
+
+    private fun renderSourcePanel(result: QueryResult.Source): String {
+        val content =
+            buildString {
+                result.excerpt.location?.let { location ->
+                    append(
+                        theme.path(
+                            "${location.file}:${location.line}",
+                            location.file,
+                            dim = true,
+                        ),
+                    )
+                    append('\n')
+                }
+                append(theme.dim(result.excerpt.text))
+            }
+        return theme.panel("Source: ${result.query.controlSequence}", content)
+    }
+
+    private fun renderInspectPanel(result: QueryResult.Inspect): String {
+        val rows =
+            listOf(
+                factRow("meaning", result.meaning) { theme.dim(it) },
+                factRow("value", result.value) { theme.dim(it) },
+                originFactRow("origin", result.origin),
+                sourceFactRow("source", result.source),
+            )
+        return theme.panel(
+            titleWithStatus("Inspect: ${result.query.controlSequence}", result),
+            formatRows(rows),
+            borderTone = borderTone(result),
+            titleTone = titleTone(result),
+        )
+    }
+
+    private fun renderEnvironmentPanels(result: QueryResult.EnvironmentEndpoints): String =
+        listOf(
+            "Begin: ${result.begin.controlSequence}" to result.begin,
+            "End: ${result.end.controlSequence}" to result.end,
+        ).joinToString("\n\n") { (title, endpoint) ->
+            val rows =
+                listOf(
+                    factRow("meaning", endpoint.meaning) { theme.dim(it) },
+                    originFactRow("origin", endpoint.origin),
+                    sourceFactRow("source", endpoint.source),
+                )
+            val partial =
+                listOf(endpoint.meaning, endpoint.origin, endpoint.source).any { it is FactResult.Unsupported }
+            val failed =
+                endpoint.meaning is FactResult.Failure ||
+                    endpoint.origin is FactResult.Failure ||
+                    endpoint.source is FactResult.Failure
+            val statusTitle =
+                when {
+                    failed -> "${glyphs.failure} $title"
+                    partial -> "${glyphs.partial} $title"
+                    else -> title
+                }
+            val tone =
+                when {
+                    failed -> theme.failureStyle
+                    partial -> theme.warningStyle
+                    else -> theme.accentStyle
+                }
+            theme.panel(statusTitle, formatRows(rows), borderTone = tone, titleTone = tone)
+        }
+
+    private fun renderPgfPanel(result: QueryResult.PGFKey): String {
+        val rows =
+            listOf(
+                PanelRow("handler", clickableControlSequence(result.handler), theme.labelStyle),
+                factRow("meaning", result.meaning) { theme.dim(it) },
+                originFactRow("origin", result.origin),
+                sourceFactRow("source", result.source),
+            )
+        val unsupported =
+            listOf(result.meaning, result.origin, result.source).any { it is FactResult.Unsupported }
+        val failed =
+            result.meaning is FactResult.Failure ||
+                result.origin is FactResult.Failure ||
+                result.source is FactResult.Failure
+        val title =
+            when {
+                failed -> "${glyphs.failure} PGF: ${result.query.path}"
+                unsupported -> "${glyphs.partial} PGF: ${result.query.path}"
+                else -> "PGF: ${result.query.path}"
+            }
+        val tone =
+            when {
+                failed -> theme.failureStyle
+                unsupported -> theme.warningStyle
+                else -> theme.accentStyle
+            }
+        return theme.panel(title, formatRows(rows), borderTone = tone, titleTone = tone)
+    }
+
+    private fun renderMetadataPanel(result: QueryResult.ComponentMetadata): String {
+        val fileValue =
+            result.file?.let { theme.path(it.path, it.path) } ?: theme.dim("<unknown>")
+        val rows =
+            listOf(
+                "name" to result.query.name,
+                "kind" to result.query.componentKind.cliName,
+                "version" to (result.version ?: theme.dim("<unknown>")),
+                "date" to (result.date ?: theme.dim("<unknown>")),
+                "description" to (result.description ?: theme.dim("<unknown>")),
+                "file" to fileValue,
+            )
+        val label =
+            result.query.componentKind.cliName
+                .replaceFirstChar { character -> character.uppercase() }
+        val title = "$label metadata: ${result.query.name}"
+        val formatted =
+            formatRows(
+                rows.map { (key, value) ->
+                    PanelRow(key, value, theme.labelStyle)
+                },
+            )
+        return theme.panel(title, formatted)
+    }
+
+    private fun renderCatalog(result: QueryResult.DefinitionCatalog): String {
+        if (result.files.isEmpty()) {
+            return "${theme.label("catalog:")} ${theme.dim("<empty>")}"
+        }
+        return result.files.joinToString("\n\n") { file ->
+            val heading = "${theme.label("file:")} ${theme.path(file.origin.path, file.origin.path)}"
+            val table = renderCatalogTable(file.definitions, result.query.detail)
+            "$heading\n$table"
+        }
+    }
+
+    private fun renderCatalogTable(
+        definitions: List<QueryResult.DefinitionEntry>,
+        detail: DefinitionCatalogDetail,
+    ): String {
+        val headers =
+            when (detail) {
+                DefinitionCatalogDetail.NAMES -> listOf("Control sequence")
+                DefinitionCatalogDetail.MEANINGS -> listOf("Control sequence", "Meaning")
+                DefinitionCatalogDetail.FULL -> listOf("Control sequence", "Meaning", "Source")
+            }
+        val widget =
+            table {
+                borderType = if (glyphs.unicode) BorderType.ROUNDED else BorderType.ASCII
+                tableBorders = Borders.BOTTOM
+                cellBorders = Borders.NONE
+                if (theme.isColored()) {
+                    borderStyle = theme.accentStyle
+                }
+                header {
+                    cellBorders = Borders.BOTTOM
+                    rowFrom(headers.map { header -> theme.label(header) }) {}
+                }
+                body {
+                    definitions.forEach { definition ->
+                        rowFrom(catalogCells(definition, detail)) {}
+                    }
+                }
+            }
+        return theme.render(widget)
+    }
+
+    private fun catalogCells(
+        definition: QueryResult.DefinitionEntry,
+        detail: DefinitionCatalogDetail,
+    ): List<String> {
+        val sequence = theme.accent(definition.controlSequence.toString())
+        return when (detail) {
+            DefinitionCatalogDetail.NAMES -> {
+                listOf(sequence)
+            }
+
+            DefinitionCatalogDetail.MEANINGS -> {
+                listOf(sequence, definition.meaning ?: theme.dim("<unknown>"))
+            }
+
+            DefinitionCatalogDetail.FULL -> {
+                val source =
+                    definition.source?.let { excerpt ->
+                        val location = excerpt.location
+                        buildString {
+                            if (location != null) {
+                                append(
+                                    theme.path(
+                                        "${location.file}:${location.line}",
+                                        location.file,
+                                        dim = true,
+                                    ),
+                                )
+                                append('\n')
+                            }
+                            append(theme.dim(excerpt.text))
+                        }
+                    } ?: theme.dim("<unknown>")
+                listOf(sequence, definition.meaning ?: theme.dim("<unknown>"), source)
+            }
+        }
+    }
+
+    private fun factRow(
+        label: String,
+        fact: FactResult<String>,
+        renderSuccess: (String) -> String,
+    ): PanelRow =
+        when (fact) {
+            is FactResult.Success -> {
+                PanelRow("${glyphs.success} $label", renderSuccess(fact.value), theme.labelStyle)
+            }
+
+            is FactResult.Unsupported -> {
+                PanelRow(
+                    "${glyphs.unsupported} $label",
+                    theme.dim("unsupported (${fact.message})"),
+                    theme.warningStyle,
+                )
+            }
+
+            is FactResult.Failure -> {
+                PanelRow(
+                    "${glyphs.failure} $label",
+                    theme.failure(diagnosticSummaryLine(fact.diagnostic)),
+                    theme.failureStyle,
+                )
+            }
+        }
+
+    private fun originFactRow(
+        label: String,
+        fact: FactResult<DefinitionOrigin>,
+    ): PanelRow =
+        when (fact) {
+            is FactResult.Success -> {
+                PanelRow("${glyphs.success} $label", clickablePath(fact.value), theme.labelStyle)
+            }
+
+            is FactResult.Unsupported -> {
+                PanelRow(
+                    "${glyphs.unsupported} $label",
+                    theme.dim("unsupported (${fact.message})"),
+                    theme.warningStyle,
+                )
+            }
+
+            is FactResult.Failure -> {
+                PanelRow(
+                    "${glyphs.failure} $label",
+                    theme.failure(diagnosticSummaryLine(fact.diagnostic)),
+                    theme.failureStyle,
+                )
+            }
+        }
+
+    private fun sourceFactRow(
+        label: String,
+        fact: FactResult<SourceExcerpt>,
+    ): PanelRow =
+        when (fact) {
+            is FactResult.Success -> {
+                PanelRow("${glyphs.success} $label", sourceFactValue(fact.value), theme.labelStyle)
+            }
+
+            is FactResult.Unsupported -> {
+                PanelRow(
+                    "${glyphs.unsupported} $label",
+                    theme.dim("unsupported (${fact.message})"),
+                    theme.warningStyle,
+                )
+            }
+
+            is FactResult.Failure -> {
+                PanelRow(
+                    "${glyphs.failure} $label",
+                    theme.failure(diagnosticSummaryLine(fact.diagnostic)),
+                    theme.failureStyle,
+                )
+            }
+        }
+
+    private fun sourceFactValue(excerpt: SourceExcerpt): String {
+        val lines = mutableListOf<String>()
+        excerpt.location?.let { location ->
+            lines +=
+                theme.path(
+                    "${location.file}:${location.line}",
+                    location.file,
+                    dim = true,
+                )
+        }
+        val quoted =
+            excerpt.text.lines().joinToString("\n") { line ->
+                theme.dim("${glyphs.verticalBar} $line")
+            }
+        lines += quoted
+        return lines.joinToString("\n")
+    }
+
+    private fun titleWithStatus(
+        title: String,
+        result: QueryResult,
+    ): String =
+        when {
+            result.hasFailure -> "${glyphs.failure} $title"
+            result.hasUnsupportedFact() -> "${glyphs.partial} $title"
+            else -> title
+        }
+
+    private fun borderTone(result: QueryResult): TextStyle =
+        when {
+            result.hasFailure -> theme.failureStyle
+            result.hasUnsupportedFact() -> theme.warningStyle
+            else -> theme.accentStyle
+        }
+
+    private fun titleTone(result: QueryResult): TextStyle =
+        when {
+            result.hasFailure -> theme.failureStyle
+            result.hasUnsupportedFact() -> theme.warningStyle
+            else -> theme.labelStyle
+        }
+
+    private fun clickablePath(origin: DefinitionOrigin): String = theme.path(origin.path, origin.path)
+
+    private fun clickableControlSequence(controlSequence: org.islandoftex.cartouche.ControlSequence): String =
+        theme.accent(controlSequence.toString())
+
+    private fun formatRows(rows: List<PanelRow>): String {
+        val keyWidth = rows.maxOfOrNull { row -> row.key.length } ?: 0
+        return rows.joinToString("\n") { row ->
+            val padding = " ".repeat(keyWidth - row.key.length)
+            val styledKey = theme.style(row.keyStyle, row.key + padding)
+            val valueLines = row.value.split('\n')
+            buildString {
+                append(styledKey)
+                append("  ")
+                append(valueLines.first())
+                valueLines.drop(1).forEach { line ->
+                    append('\n')
+                    append(" ".repeat(keyWidth + 2))
+                    append(line)
+                }
+            }
+        }
+    }
+
+    private fun hasSimpleHeading(result: QueryResult): Boolean =
+        result is QueryResult.Meaning || result is QueryResult.Value || result is QueryResult.Origin
+
+    private fun QueryResult.queryLabel(): String =
+        when (val query = query) {
+            is org.islandoftex.cartouche.Query.Inspect -> query.controlSequence.toString()
+            is org.islandoftex.cartouche.Query.Meaning -> query.controlSequence.toString()
+            is org.islandoftex.cartouche.Query.Value -> query.controlSequence.toString()
+            is org.islandoftex.cartouche.Query.Origin -> query.controlSequence.toString()
+            is org.islandoftex.cartouche.Query.Source -> query.controlSequence.toString()
+            is org.islandoftex.cartouche.Query.EnvironmentEndpoints -> query.environmentName
+            is org.islandoftex.cartouche.Query.PGFKey -> query.path
+            is org.islandoftex.cartouche.Query.DefinitionCatalog -> "definitions"
+            is org.islandoftex.cartouche.Query.ComponentMetadata -> query.name
+        }
+
+    private data class PanelRow(
+        val key: String,
+        val value: String,
+        val keyStyle: TextStyle,
+    )
+}

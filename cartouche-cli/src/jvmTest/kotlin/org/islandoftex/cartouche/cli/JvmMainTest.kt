@@ -1,0 +1,167 @@
+// SPDX-License-Identifier: BSD-3-Clause
+package org.islandoftex.cartouche.cli
+
+import java.io.ByteArrayInputStream
+import java.nio.file.Files
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class JvmMainTest {
+    @Test
+    fun `runCli maps command outcomes to process exit codes`() {
+        assertEquals(0, runCli(arrayOf("--version"), executor = RecordingExecutor()))
+        assertEquals(0, runCli(arrayOf("--help"), executor = RecordingExecutor()))
+        assertEquals(2, runCli(arrayOf("--unknown-option"), executor = RecordingExecutor()))
+        assertEquals(2, runCli(arrayOf("meaning"), executor = RecordingExecutor()))
+        assertEquals(0, runCli(arrayOf("meaning", "foo"), executor = RecordingExecutor()))
+        assertEquals(
+            1,
+            runCli(
+                arrayOf("meaning", "foo"),
+                executor =
+                    RecordingExecutor(
+                        responder = { query ->
+                            failureResult(query)
+                        },
+                    ),
+            ),
+        )
+        assertEquals(
+            3,
+            runCli(arrayOf("meaning", "foo"), executor = RecordingExecutor(available = false)),
+        )
+        assertEquals(
+            2,
+            runCli(
+                arrayOf("meaning", "--scope", "bad", "foo"),
+                executor = RecordingExecutor(),
+            ),
+        )
+        assertEquals(
+            2,
+            runCli(arrayOf("meaning", "--output", "bad", "foo"), executor = RecordingExecutor()),
+        )
+        assertEquals(
+            3,
+            runCli(
+                arrayOf("request", "missing.json"),
+                executor = RecordingExecutor(),
+                requestLoader = JvmRequestLoader(),
+            ),
+        )
+        assertEquals(
+            0,
+            runCli(
+                arrayOf("meaning", "--help"),
+                executor = RecordingExecutor(),
+            ),
+        )
+    }
+
+    @Test
+    fun `runCli wires presentation options and completion outcomes`() {
+        assertEquals(
+            2,
+            runCli(arrayOf("meaning", "--progress", "bad", "foo"), executor = RecordingExecutor()),
+        )
+        assertEquals(
+            2,
+            runCli(arrayOf("meaning", "--animation", "bad", "foo"), executor = RecordingExecutor()),
+        )
+        assertEquals(
+            2,
+            runCli(arrayOf("meaning", "--unicode", "bad", "foo"), executor = RecordingExecutor()),
+        )
+        assertEquals(
+            0,
+            runCli(arrayOf("completion", "bash"), executor = RecordingExecutor()),
+        )
+        assertEquals(
+            2,
+            runCli(arrayOf("completion", "powershell"), executor = RecordingExecutor()),
+        )
+        val presentation = RecordingPresentation()
+        assertEquals(
+            0,
+            runCli(
+                arrayOf("--progress", "always", "meaning", "foo"),
+                executor = RecordingExecutor(),
+                presentation = presentation,
+            ),
+        )
+        assertEquals(1, presentation.progressRuns)
+        assertEquals(1, presentation.progressFinished)
+    }
+
+    @Test
+    fun `JvmRequestLoader reads files and standard input as strict UTF-8`() {
+        val loader = JvmRequestLoader()
+        val file = Files.createTempFile("cartouche-request", ".json")
+        try {
+            Files.writeString(file, "{\"schemaVersion\":1}")
+            assertEquals("{\"schemaVersion\":1}", loader.load(file.toString()))
+
+            val missing = assertFailsWith<CliFailureException> { loader.load(file.toString() + ".missing") }
+            assertEquals(ExitCode.MISSING_ASSET, missing.exitCode)
+
+            val invalidPath = assertFailsWith<CliFailureException> { loader.load("bad\u0000path") }
+            assertEquals(ExitCode.MISSING_ASSET, invalidPath.exitCode)
+
+            Files.write(file, byteArrayOf(0xC3.toByte(), 0x28))
+            val malformed = assertFailsWith<CliFailureException> { loader.load(file.toString()) }
+            assertEquals(ExitCode.USAGE, malformed.exitCode)
+
+            val original = System.`in`
+            try {
+                System.setIn(ByteArrayInputStream("{\"stdin\":true}".toByteArray(Charsets.UTF_8)))
+                assertEquals("{\"stdin\":true}", loader.load("-"))
+            } finally {
+                System.setIn(original)
+            }
+        } finally {
+            Files.deleteIfExists(file)
+        }
+    }
+
+    @Test
+    fun `JvmEditorLauncher reports launch errors and waits for completion`() {
+        val launcher = JvmEditorLauncher()
+        val missing =
+            assertFailsWith<CliFailureException> {
+                launcher.launch("/definitely/missing-editor", emptyList())
+            }
+        assertEquals(ExitCode.MISSING_ASSET, missing.exitCode)
+        assertEquals(0, launcher.launch("/bin/sh", listOf("-c", "exit 0")))
+    }
+
+    @Test
+    fun `Jvm environment exposes process variables`() {
+        assertNull(JvmCliEnvironment.variable("CARTOUCHE_DEFINITELY_MISSING_VARIABLE"))
+        assertNotNull(JvmCliEnvironment.variable("PATH"))
+        assertTrue(JvmCliEnvironment.variable("PATH")!!.isNotEmpty())
+        assertEquals(JvmCliEnvironment, platformCliEnvironment)
+    }
+
+    @Test
+    fun `JVM platform wiring exposes the compiled runtime seams`() {
+        assertTrue(platformCliVersion().isNotBlank())
+        val file = Files.createTempFile("cartouche-platform-request", ".json")
+        try {
+            Files.writeString(file, "{\"ok\":true}")
+            val read = platformRequestFileSystem().readFile(file.toString())
+            assertTrue(read is RequestFileRead.Bytes)
+            assertEquals("{\"ok\":true}", read.value.decodeToString())
+        } finally {
+            Files.deleteIfExists(file)
+        }
+        assertEquals(0, platformEditorLauncher().launch("/bin/sh", listOf("-c", "exit 0")))
+        assertTrue(platformCliPresentation(JvmCliEnvironment) is MordantCliPresentation)
+        val runtime = preparePlatformCliRuntime()
+        assertEquals(JvmCliEnvironment, runtime.environment)
+        assertTrue(runtime.outputEncoding.canEncode("plain"))
+    }
+}

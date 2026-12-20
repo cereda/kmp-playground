@@ -1,0 +1,1 @@
+! LaTeX Error: File `cartouche-absent.sty' not found.

@@ -7,19 +7,221 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.1.1] - 2026-11-29
-
-### Changed
-
-- Dependency updates: Gradle 9.9.3 (wrapper and jar), Spotless 8.12.0, Gradle versions plugin 0.67.0, and — in the opt-in comparison harness — RocksDB 11.8.1, H2 2.5.252, SQLite JDBC 3.54.1.0
-
-## [0.1.0] - 2026-11-03
+## [0.15.0] - 2026-12-20
 
 ### Added
 
-- Initial release of TreasureMap: a pure-Kotlin Multiplatform embedded key-value database (an LSM tree)
+* Native Cartouche CLI executables and distribution ZIPs for Linux x64, Linux ARM64, macOS ARM64, and Windows x64, built through `linuxX64DistZip`, `linuxArm64DistZip`, `macosArm64DistZip`, and `mingwX64DistZip` alongside the unchanged JVM ZIP `cartouche-<version>-jvm.zip`.
+* Native platform implementations for strict UTF-8 request file and standard-input loading, editor launch and exit-status mapping, environment access, generated distribution version, terminal encoding policy, and coroutine-based progress animation.
+* CI native archive verification and Linux x64 native CLI smoke checks, plus native platform and POSIX tests covering request loading, editor status, environment access, and version/presentation wiring.
 
+### Changed
 
-[Unreleased]: https://gitlab.com/islandoftex/libraries/treasuremap/compare/v0.1.1...main
-[0.1.1]: https://gitlab.com/islandoftex/libraries/treasuremap/-/tags/v0.1.1
-[0.1.0]: https://gitlab.com/islandoftex/libraries/treasuremap/-/tags/v0.1.0
+* `cartouche-cli` command, request, rendering, presentation, and entry contracts now live in shared Kotlin Multiplatform sources; the JVM keeps JNA-backed Windows UTF-8 stream adaptation and native builds use host byte/editor/encoding seams.
+* Clikt and Mordant are upgraded to 5.2.1 and 3.1.1 respectively so their native artifacts link cleanly together.
+* The tested JVM distribution ZIP remains the only CLI archive published to the GitLab Generic Package registry; native ZIPs remain non-Maven build artifacts and local distributions.
+
+## [0.14.0] - 2026-12-20
+
+### Added
+
+* `EngineProbeCache`, a backend-facing port for positive host probe facts, with `TreasureMapProbeCache` persisted as a separate `probes` collection in the shared Homeport/TreasureMap cache root using schema marker `cartouche-engine-probe/1`.
+* Positive probe caching for executable resolution, version probes, individual `kpsewhich` lookups, and complete ConTeXt source-lookup batches, with relevant environment snapshots and file stamps; negative outcomes are never stored.
+* Cached executable, version, and Kpathsea facts revalidate executable/tool identity, resolved-path readability, and target-path readability before reuse.
+* CLI `cache status`, `cache clear`, and `cache prune` account for both inspection and probe collections while reporting the shared root's disk size.
+
+### Changed
+
+* `TeXEngineBackend` constructor forms accept an optional `EngineProbeCache`, and the CLI wires `TreasureMapProbeCache` for engine-backend plans without adding flags or options.
+* `cartouche-cache` now depends on `cartouche-engine` to implement `EngineProbeCache`; existing inspection cache APIs and shared-root collection isolation remain intact.
+
+## [0.13.0] - 2026-12-20
+
+### Added
+
+* `TreasureMapInspectionCache`, a persistent `cartouche-cache` store with schema and backend-version markers, file-stamp invalidation, read-only lookups, single-writer claims, corruption self-healing, graceful uncached fallback, pruning, clearing, and disk-size reporting.
+* Default CLI persistent cache rooted through Homeport at `Homeport.app("cartouche", namespace = "IoT").cache("v1")`, with `CachedInspectionBackend` supplying backend version markers.
+* CLI `cache status`, `cache clear`, and `cache prune` commands with text/JSON output and stderr-only progress that follows the existing progress, animation, color, and Unicode policies.
+
+### Changed
+
+* The CLI enables persistent caching by default and reuses one backend instance per invocation; existing `cartouche-cache` memory and file cache APIs remain intact.
+* Documentation, CLI smoke tests, and benchmark scripts now use the Homeport cache root instead of a cache-directory flag.
+
+### Removed
+
+* The CLI `--cache-directory` option.
+
+## [0.12.0] - 2026-12-20
+
+### Added
+
+* ConTeXt `ProductDependency` and `ComponentDependency` types, `ContextScope.product` and `ContextScope.component` DSL helpers, CLI `--product` and `--component` options, and schema-v1 request-document dependency kinds.
+* ConTeXt product and component asset resolution, generated-document loading, origin and source discovery, and selected-component definition catalogs through the first-party engine backend.
+* `ComponentKind.PRODUCT` and `ComponentKind.COMPONENT`, generalized `Query.ComponentMetadata` target validation, `ContextScope.componentMetadata`, and CLI `metadata product` / `metadata component` commands.
+* ConTeXt metadata parsing from exact `\startproduct` and `\startcomponent` declarations with `NOT_FOUND` and `MALFORMED_OUTPUT` distinctions.
+* Corpus coverage for ConTeXt products and components, plus cache-key and renderer support for the new dependencies and metadata kinds.
+
+## [0.11.0] - 2026-12-19
+
+### Added
+
+* Plain-TeX origin and source lookup through the first-party engine backend, with `TeXTarget.Plain` implementing `SourceCapable`, plain scope/DSL `origin` and `source` helpers, and plain `inspect`/`environment` origin and source facts.
+* Plain source discovery from selected inputs, recorder/load-order sources, caller context code, and preloaded `plain.tex` plus an optional engine format source with strict provenance; primitives and unlocatable generated definitions remain `NOT_FOUND`.
+* CLI and request-document acceptance of plain-teX origin and source queries with `--backend engine`; the transitional `texdef` backend explicitly reports plain origin/source as unsupported without running the external tool.
+* Corpus coverage for plain origin and source on pdfTeX, LuaTeX, and XeTeX.
+
+## [0.10.0] - 2026-12-19
+
+### Added
+
+* Engine performance foundation: one backend instance is reused between availability checks and execution; executable version probes, immutable session asset resolutions, and Kpathsea lookups are memoized per invocation without sharing TeX state.
+* CLI per-invocation exact-key query memoization with in-flight deduplication for deterministic successful and `NOT_FOUND` results; distinct sessions/queries remain isolated, and process failures are never cached.
+* Future roadmap entries for Plain TeX origin/source, ConTeXt component metadata, CLI discovery, native CLI distribution, a TreasureMap-backed persistent cache with Homeport, and a broad code/design audit.
+
+### Changed
+
+* Blocking `--jobs` query tasks now run on the IO dispatcher while preserving the bounded semaphore and deterministic report order.
+* Engine queries continue to use one isolated generated TeX document per independent query and probe; value queries retain their two-document meaning/value separation.
+
+## [0.9.0] - 2026-12-19
+
+### Added
+
+* Global `--unicode auto|always|never` option with an encoding-aware terminal policy, Unicode/ASCII glyph fallbacks, and Arara-style Windows UTF-8 stream adaptation behind a `TERM` claim.
+* Central glyph registry for meaning arrows, braille progress spinner frames, rounded panels, rules, quote bars, and semantic status markers.
+* Interactive rounded key/value panels for `version`, `capabilities`, `metadata package`/`class`, and `inspect`; source panels for `source` and `pgf resolve`; begin/end environment endpoint panels; and ruled multi-column definition-catalog tables.
+* Interactive status glyphs, clickable file paths, multi-result headings, compact failure diagnostic panels on stderr, and delayed braille spinner frames.
+* Progress messages report the plan count when an invocation spans multiple request plans.
+
+### Changed
+
+* Interactive key/value output now uses borderless rounded outer panels with a title instead of grid tables; non-interactive text and JSON remain stable.
+* `meaning` uses `→` in interactive Unicode text and keeps `->` in ASCII/non-interactive output; literal `->` inside meanings and source excerpts is untouched.
+* Interactive `inspect`, `source`, `environment`, `pgf resolve`, and `definitions` text uses structured panels or ruled tables while preserving stable plain-text and JSON payloads and exit codes.
+
+## [0.8.0] - 2026-12-19
+
+### Added
+
+* Global `--progress auto|always|never` and `--animation auto|always|never` options with stderr-only progress, scoped animation cleanup, and automatic degradation in pipes and redirected streams.
+* Optional Mordant-backed rich terminal presentation: colour styling for human text, interactive key/value tables, and clean separation of colour, progress, animation, and output-format policies.
+* `completion bash|zsh|fish` subcommand backed by Clikt's completion generator.
+
+### Changed
+
+* `--color auto` now detects terminal colour support through Mordant, honors `NO_COLOR` and `CLICOLOR_FORCE`, and leaves JSON output and non-interactive text payloads unchanged.
+* Interactive `capabilities` and `version` text output uses key/value tables; non-interactive text retains the stable plain key/value form.
+
+## [0.7.0] - 2026-12-19
+
+### Added
+
+* Preloaded ConTeXt base-format origin and source resolution through the running LMTX format log, with strict exact-provenance fallback after selected, dynamic, and caller-context sources.
+* Scanner support for ConTeXt definition modifiers, allocators, installer-generated command handlers, head, framed, framed-text, and alternative-style declarations, with live LMTX coverage for preloaded definitions and strict `NOT_FOUND` cases.
+
+### Changed
+
+* ConTeXt `Origin`, `Source`, `Inspect`, and `EnvironmentEndpoints` now report preloaded base-format facts when an exact declaration is locatable instead of unconditionally returning `NOT_FOUND`; CLI origin, source, and request queries gain the same facts without public surface changes.
+* Cache keys use schema version 2 so cached ConTeXt failures from earlier releases are not reused.
+
+## [0.6.0] - 2026-12-19
+
+### Added
+
+* New published `cartouche-cache` module with `InspectionCacheKey`, the backend-neutral `InspectionCache` port, `CachedInspectionBackend`, `InMemoryInspectionCache`, and `FileInspectionCache`; deterministic keys, TTL and byte-budget bounds, checksummed entries, atomic file replacement, explicit invalidation, concurrent access safety, and failure-to-miss behavior.
+* CLI global `--jobs N` option (default `1`) for bounded coroutine-based parallel inspections across plans, preserving report order, diagnostics, and failure/exit-code behavior.
+* CLI global `--cache-directory DIRECTORY` option enabling the persistent file cache, including edit and request-plan execution.
+* Non-published JMH benchmark module (`cartouche-benchmarks`) and reproducible `hyperfine` CLI benchmark script (`scripts/benchmarks/cli.sh`).
+* Opt-in live LMTX test for dynamically loaded ConTeXt source files resolved through system `TEXMF`/Kpathsea.
+
+### Changed
+
+* CLI execution supports deterministic parallel query scheduling while keeping text and JSON output stable and non-interleaved.
+* The package family publishes `org.islandoftex:cartouche-cache` in addition to the existing façade, API, engine, and transitional-backend modules.
+* The bounded `0.6.0` preloaded ConTeXt base-format spike confirmed that current LMTX interface metadata does not reliably provide declaration lines for generated commands; preloaded source attribution remains a focused follow-up.
+
+## [0.5.0] - 2026-12-19
+
+### Added
+
+* `TeXTarget.SourceCapable`, implemented by `TeXTarget.LaTeX` and `TeXTarget.Context` but not `TeXTarget.Plain`, and `Query.Origin`/`Query.Source` support for source-capable targets while preserving compile-time and runtime plain-TeX rejection.
+* ConTeXt origin and source discovery for selected modules and environment files, caller-provided context code, and dynamically loaded LMTX source files reported in load order; ConTeXt environment endpoints now include available origin and source facts.
+* `origin` and `source` helpers on `ContextScope` and its DSL implementation.
+* ConTeXt `origin`, `source`, and `edit` CLI support, schema-v1 request-document acceptance for ConTeXt source-capable queries, and ConTeXt session catalogs that include dynamically loaded source files.
+
+### Changed
+
+* ConTeXt `Inspect` and `EnvironmentEndpoints` results report origin and source facts instead of `FactResult.Unsupported`; definitions outside tracked ConTeXt sources, including deferred preloaded base-format definitions, report `NOT_FOUND` while other composite facts remain available.
+* `Query.Origin` and `Query.Source` no longer require a LaTeX target and report `requiresLaTeX = false`; PGF-key and component-metadata queries remain LaTeX-only, and the transitional `texdef` backend continues to reject ConTeXt.
+
+## [0.4.0] - 2026-12-19
+
+### Added
+
+* ConTeXt as a first-class target through `TeXFormat.CONTEXT`, `TeXEngine.LUAMETATEX`, and `TeXTarget.Context` defaulting to LuaMetaTeX; plain TeX and LaTeX reject LuaMetaTeX, and ConTeXt rejects other engines.
+* `ContextInspectionScope`, `ContextScope`, the `Cartouche.forConTeXt()` facade entry point, and the DSL `context { ... }` block.
+* `ModuleDependency` and `EnvironmentFileDependency` for ConTeXt modules loaded with `\usemodule` and environment files loaded with `\environment`; environment contexts map to `\start...`/`\stop...` control sequences.
+* First-party ConTeXt/LMTX support in `TeXEngineBackend`: `context` execution with `--batchmode --once --jobname=...` and optional `--recorder`, Kpathsea module and environment-file resolution without a format requirement, ConTeXt document generation, protocol parsing with ConTeXt status prefixes, LMTX constant-dimension value classification, ConTeXt compile diagnostics, and cleanup including `.tuc`/`.tuo` artifacts.
+* Common ConTeXt queries (`Inspect`, `Meaning`, `Value`, `EnvironmentEndpoints`, and `DefinitionCatalog`); environment endpoints resolve `\start<name>`/`\stop<name>`, while origin and source facts remain unsupported.
+* CLI support for `--target context`, `--engine luametatex`, `--module`, and `--environment-file`, including Context JSON request-document decoding and module/environment-file dependency rendering.
+* Opt-in live LMTX engine and CLI contract tests, plus updated documentation and compiled examples for the `0.4.0` surface.
+
+### Changed
+
+* The transitional `texdef` backend now rejects ConTeXt targets with `InvalidRequestException` and never switches backends silently; ConTeXt requires the first-party engine backend with LuaMetaTeX.
+* ConTeXt sessions reject LaTeX document classes, packages, plain inputs, and LaTeX-only contexts; LaTeX-only commands (`origin`, `source`, `pgf resolve`, `metadata`, and `edit`) remain LaTeX-only.
+* Definition catalogs include selected ConTeXt modules and environment files and session context definitions, and ConTeXt origin/source remains deferred alongside ConTeXt products and components.
+
+## [0.3.0] - 2026-12-19
+
+### Breaking changes
+
+* The fluent façade is now target-scoped at compile time: `Cartouche.forPlainTeX()` returns `PlainTeXInspectionScope` and `Cartouche.forLaTeX()` returns `LaTeXInspectionScope`, both implementing `InspectionScope<T>`.
+* `Query<in T>`, `InspectionContext<in T>`, and `TeXDependency<in T>` now carry target requirements, so target-incompatible dependencies, contexts, classes, and queries are rejected by the compiler instead of only by runtime validation.
+* LaTeX-only fluent operations such as `withClass` are present only on `LaTeXInspectionScope`; invalid target combinations that used to compile and throw `InvalidRequestException` no longer compile.
+
+### Added
+
+* Explicit target-specific fluent scopes `PlainTeXInspectionScope` and `LaTeXInspectionScope`, with covariant `with*` return types and a typed `target` property.
+* Target-scoped API coverage and compiled examples for the fluent, DSL, dependency, context, query, report, process-runner, and backend-SPI surfaces.
+* The shared backend-neutral `InspectionSession` remains runtime-validated for direct backend/SPI callers and request documents.
+
+### Changed
+
+* The target-scoped DSL receiver names `PlainTeXScope` and `LaTeXScope` remain unchanged; fluent and DSL scopes now share the same target-parameterized domain vocabulary.
+* Documentation and examples were expanded across the API surface and updated for the target-scoped fluent API.
+* Roadmap alignment: `0.3.0` is the target-scoped fluent API, `0.4.0` is ConTeXt support, and later cache, concurrency, benchmark, rich-terminal, and shell-completion work is planned for `0.5.0` and beyond.
+
+## [0.2.0] - 2026-12-19
+
+### Added
+
+* A modern JVM command-line interface in the non-published `cartouche-cli` module, providing `inspect`, `meaning`, `value`, `origin`, `source`, `definitions`, `environment`, `pgf resolve`, `metadata package`, `metadata class`, `request`, `capabilities`, `version`, and `edit` commands.
+* `--backend texdef|engine` selection, ordered inspection-session options, `--temporary-directory`, ordered contexts, and exact TeX option preservation through the public `Cartouche` façade.
+* Strict schema-v1 JSON request documents with ordered plans, per-plan backend selection, bounded nesting, duplicate-member rejection, and strict UTF-8 validation.
+* Stable plain-text and versioned JSON output for inspection reports, `capabilities`, and `version`, together with the documented exit-code precedence and diagnostic summaries.
+* A portable `cartouche-<version>-jvm.zip` JVM distribution built by `:cartouche-cli:jvmDistZip`, containing the `bin/cartouche` launcher and a self-contained runnable `cartouche-with-deps-<version>.jar`, smoke-tested on Java 21 and Java 11, and published through the GitLab Generic Package registry as package `cartouche-cli` without Maven publication.
+* Normative command-line contract documentation in `docs/cli.md`.
+
+## [0.1.0] - 2026-12-18
+
+### Added
+
+* Initial unified `InspectionSession` -> `Query` -> `QueryResult` API with target-scoped DSL, Plain TeX and LaTeX support, the transitional `texdef` backend, and the first-party TeX-engine backend.
+
+[Unreleased]: https://gitlab.com/islandoftex/libraries/cartouche/compare/v0.14.0...main
+[0.14.0]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.14.0
+[0.13.0]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.13.0
+[0.12.0]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.12.0
+[0.11.0]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.11.0
+[0.10.0]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.10.0
+[0.9.0]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.9.0
+[0.8.0]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.8.0
+[0.7.0]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.7.0
+[0.6.0]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.6.0
+[0.5.0]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.5.0
+[0.4.0]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.4.0
+[0.3.0]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.3.0
+[0.2.0]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.2.0
+[0.1.0]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.1.0

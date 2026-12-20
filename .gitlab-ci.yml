@@ -1,84 +1,384 @@
-# TreasureMap's GitLab CI: the same gate the repository runs locally, plus the Linux
-# targets on Temurin images. Gradle tasks only; the wrapper scripts under scripts/ stay
-# for interactive use.
-#
-# Deferred on purpose: the browser suites (jsBrowserTest, wasmJsBrowserTest). They need a
-# real Chromium — Ubuntu images carry only the snap stub of Chromium, and the browser
-# launcher needs --no-sandbox as root (GitLab's Docker executor), so a Debian-based image
-# with `-Pkotlin.js.browser.karma.browsers=chrome-headless-no-sandbox` is the recipe to
-# bring them back. Until then they run via `scripts/test-all.sh -Pbrowser`
-# on a machine with Chrome.
-
-stages: [verify, publish]
-
-default:
-  image: eclipse-temurin:21-jdk
-  before_script:
-    - apt-get update -qq
-    - apt-get install -y -qq git # git for the runner's checkout; Gradle runs on the image's 21 and tapmoc enforces the Java 17 bytecode, so no second JDK is needed
-    - export GRADLE_USER_HOME="$CI_PROJECT_DIR/.gradle-home"
-    - export KONAN_USER_HOME="$CI_PROJECT_DIR/.konan"
-
 variables:
-  GRADLE_OPTS: -Dorg.gradle.daemon=false
-  GIT_DEPTH: "1"
+  GRADLE_OPTS: "-Dorg.gradle.daemon=false"
 
-cache:
-  key: gradle-$CI_COMMIT_REF_SLUG
-  paths:
-    - .gradle-home/
-    - .konan/
-    - .gradle/ # the configuration-cache store: a fresh GIT_DEPTH=1 checkout replans the build without it
+stages:
+  - build
+  - test
+  - publish
 
-# THE quality gate: spotless, detekt, tapmoc, coverage floors, changelogCheck, jvmTest, strict Dokka —
-# for the library AND the treasuremap-daflkt adapter (both are gated on every run).
-# -Pbench brings the opt-in :benchmarks module's own spotless/detekt with it (no engine jars, cheap).
-gate:
-  stage: verify
+build:linux:jdk21:
+  image: eclipse-temurin:21-jdk
+  stage: build
   script:
-    - ./gradlew gate -Pbench
+    - export KONAN_USER_HOME="$CI_PROJECT_DIR/.konan"
+    - |
+      if [ -n "$CI_COMMIT_TAG" ]; then
+        RELEASE_VERSION="$(./gradlew -q properties -Prelease=true | sed -n 's/^version: //p')"
+        if [ "$CI_COMMIT_TAG" != "v$RELEASE_VERSION" ]; then
+          echo "Release tag '$CI_COMMIT_TAG' does not match changelog version 'v$RELEASE_VERSION'." >&2
+          exit 1
+        fi
+        ./gradlew --build-cache clean assemble linuxX64Klib linuxArm64Klib macosArm64Klib mingwX64Klib :cartouche-cli:jvmDistZip :cartouche-cli:linuxX64DistZip :cartouche-cli:linuxArm64DistZip :cartouche-cli:mingwX64DistZip -Prelease=true -PwarningsAsErrors=true
+      else
+        ./gradlew --build-cache clean assemble linuxX64Klib linuxArm64Klib macosArm64Klib mingwX64Klib :cartouche-cli:jvmDistZip :cartouche-cli:linuxX64DistZip :cartouche-cli:linuxArm64DistZip :cartouche-cli:mingwX64DistZip -PwarningsAsErrors=true
+      fi
+    - mkdir -p artifacts
+    - find cartouche cartouche-api cartouche-cache cartouche-texdef cartouche-engine -type f \( -path '*/build/libs/*.jar' -o -path '*/build/libs/*.klib' \) -exec cp {} artifacts/ \;
+    - |
+      if [ -n "$CI_COMMIT_TAG" ]; then
+        PROJECT_VERSION="$(./gradlew -q properties -Prelease=true | sed -n 's/^version: //p')"
+        if [ "$CI_COMMIT_TAG" != "v$PROJECT_VERSION" ]; then
+          echo "Release tag '$CI_COMMIT_TAG' does not match changelog version 'v$PROJECT_VERSION'." >&2
+          exit 1
+        fi
+      else
+        PROJECT_VERSION="$(./gradlew -q properties | sed -n 's/^version: //p')"
+      fi
+      ARCHIVE="cartouche-cli/build/distributions/cartouche-${PROJECT_VERSION}-jvm.zip"
+      test -f "$ARCHIVE"
+      cp "$ARCHIVE" artifacts/
+      for platform in linux-x64 linux-arm64 windows-x64; do
+        NATIVE_ARCHIVE="cartouche-cli/build/distributions/cartouche-${PROJECT_VERSION}-${platform}.zip"
+        test -f "$NATIVE_ARCHIVE"
+        cp "$NATIVE_ARCHIVE" artifacts/
+      done
+      printf '%s\n' "$PROJECT_VERSION" > artifacts/VERSION
+    - |
+      cd artifacts
+      sha256sum *.jar *.klib *.zip VERSION > SHA256SUMS
   artifacts:
-    when: always # the reports are exactly what you want to see when the gate fails
+    name: "$CI_COMMIT_REF_NAME-$CI_COMMIT_SHA"
     paths:
-      - treasuremap/build/reports/tests/
-      - treasuremap/build/reports/kover/
-      - treasuremap/build/reports/detekt/
+      - artifacts
     expire_in: 1 week
+  cache:
+    key: "$CI_COMMIT_REF_NAME"
+    policy: push
+    paths:
+      - build
+      - cartouche/build
+      - cartouche-api/build
+      - cartouche-benchmarks/build
+      - cartouche-cache/build
+      - cartouche-cli/build
+      - cartouche-texdef/build
+      - cartouche-engine/build
+      - .gradle
+      - .konan
 
-# The Linux targets: the common suite on the JVM and on Kotlin/Native (the toolchain
-# downloads itself into the cached .konan), plus a compile smoke of every remaining Kotlin/Native
-# target — all six cross-compile from a Linux runner (the toolchain ships their syslibs; no Apple
-# or Windows machine needed), so a target that stops compiling fails CI instead of surfacing at
-# publish time or in a user's report. The suites for the cross targets still run only where a
-# matching host exists (README's target-status table).
+test:cli:
+  image: eclipse-temurin:21-jdk
+  stage: test
+  needs:
+    - job: "build:linux:jdk21"
+      artifacts: true
+  script:
+    - |
+      VERSION="$(cat artifacts/VERSION)"
+      if [ -n "$CI_COMMIT_TAG" ]; then
+        EXPECTED_VERSION="${CI_COMMIT_TAG#v}"
+        test "$VERSION" = "$EXPECTED_VERSION"
+      fi
+      (cd artifacts && sha256sum -c SHA256SUMS)
+      set -- artifacts/cartouche-*-jvm.zip
+      test "$#" -eq 1
+      test -f "$1"
+      ZIP="$CI_PROJECT_DIR/$1"
+      test "$(basename "$ZIP")" = "cartouche-${VERSION}-jvm.zip"
+      sh scripts/ci/cli-smoke.sh "$VERSION" "$ZIP" "/tmp/cartouche-cli-${VERSION}"
+
+test:cli:jdk11:
+  image: eclipse-temurin:11-jdk
+  stage: test
+  needs:
+    - job: "build:linux:jdk21"
+      artifacts: true
+  script:
+    - |
+      VERSION="$(cat artifacts/VERSION)"
+      if [ -n "$CI_COMMIT_TAG" ]; then
+        EXPECTED_VERSION="${CI_COMMIT_TAG#v}"
+        test "$VERSION" = "$EXPECTED_VERSION"
+      fi
+      (cd artifacts && sha256sum -c SHA256SUMS)
+      set -- artifacts/cartouche-*-jvm.zip
+      test "$#" -eq 1
+      test -f "$1"
+      ZIP="$CI_PROJECT_DIR/$1"
+      test "$(basename "$ZIP")" = "cartouche-${VERSION}-jvm.zip"
+      sh scripts/ci/cli-smoke.sh "$VERSION" "$ZIP" "/tmp/cartouche-cli-jdk11-${VERSION}"
+
+test:cli:native:
+  image: eclipse-temurin:21-jdk
+  stage: test
+  needs:
+    - job: "build:linux:jdk21"
+      artifacts: true
+  script:
+    - |
+      VERSION="$(cat artifacts/VERSION)"
+      if [ -n "$CI_COMMIT_TAG" ]; then
+        EXPECTED_VERSION="${CI_COMMIT_TAG#v}"
+        test "$VERSION" = "$EXPECTED_VERSION"
+      fi
+      (cd artifacts && sha256sum -c SHA256SUMS)
+      set -- artifacts/cartouche-*-linux-x64.zip
+      test "$#" -eq 1
+      test -f "$1"
+      LINUX_X64_ZIP="$CI_PROJECT_DIR/$1"
+      test "$(basename "$LINUX_X64_ZIP")" = "cartouche-${VERSION}-linux-x64.zip"
+      sh scripts/ci/cli-native-archive-check.sh "$VERSION" "$LINUX_X64_ZIP" cartouche
+      sh scripts/ci/cli-native-smoke.sh "$VERSION" "$LINUX_X64_ZIP" cartouche "/tmp/cartouche-native-cli-${VERSION}"
+      set -- artifacts/cartouche-*-linux-arm64.zip
+      test "$#" -eq 1
+      test -f "$1"
+      LINUX_ARM64_ZIP="$CI_PROJECT_DIR/$1"
+      test "$(basename "$LINUX_ARM64_ZIP")" = "cartouche-${VERSION}-linux-arm64.zip"
+      sh scripts/ci/cli-native-archive-check.sh "$VERSION" "$LINUX_ARM64_ZIP" cartouche
+      set -- artifacts/cartouche-*-windows-x64.zip
+      test "$#" -eq 1
+      test -f "$1"
+      WINDOWS_X64_ZIP="$CI_PROJECT_DIR/$1"
+      test "$(basename "$WINDOWS_X64_ZIP")" = "cartouche-${VERSION}-windows-x64.zip"
+      sh scripts/ci/cli-native-archive-check.sh "$VERSION" "$WINDOWS_X64_ZIP" cartouche.exe
+
+test:linux:jdk21:
+  image: eclipse-temurin:21-jdk
+  stage: test
+  script:
+    - export KONAN_USER_HOME="$CI_PROJECT_DIR/.konan"
+    - ./gradlew allTests koverVerify koverHtmlReport -PwarningsAsErrors=true
+  artifacts:
+    name: "$CI_COMMIT_REF_NAME-reports"
+    paths:
+      - build/reports
+      - cartouche/build/reports
+      - cartouche-api/build/reports
+      - cartouche-cli/build/reports
+      - cartouche-texdef/build/reports
+      - cartouche-engine/build/reports
+    expire_in: 1 week
+  cache:
+    key: "$CI_COMMIT_REF_NAME"
+    policy: pull
+    paths:
+      - build
+      - cartouche/build
+      - cartouche-api/build
+      - cartouche-benchmarks/build
+      - cartouche-cache/build
+      - cartouche-cli/build
+      - cartouche-texdef/build
+      - cartouche-engine/build
+      - .gradle
+      - .konan
+
 targets:
-  stage: verify
+  image: eclipse-temurin:21-jdk
+  stage: test
   script:
-    - ./gradlew :treasuremap:jvmTest :treasuremap:linuxX64Test
-    - ./gradlew :treasuremap:compileTestKotlinLinuxArm64 :treasuremap:compileTestKotlinMacosArm64 :treasuremap:compileTestKotlinIosArm64 :treasuremap:compileTestKotlinIosSimulatorArm64 :treasuremap:compileTestKotlinMingwX64
-  artifacts:
-    when: always
+    - export KONAN_USER_HOME="$CI_PROJECT_DIR/.konan"
+    - ./gradlew compileTestKotlinLinuxArm64 compileTestKotlinMacosArm64 compileTestKotlinMingwX64 -PwarningsAsErrors=true
+  cache:
+    key: "$CI_COMMIT_REF_NAME"
+    policy: pull-push
     paths:
-      - build/reports/tests/
+      - build
+      - cartouche/build
+      - cartouche-api/build
+      - cartouche-benchmarks/build
+      - cartouche-cache/build
+      - cartouche-cli/build
+      - cartouche-texdef/build
+      - cartouche-engine/build
+      - .gradle
+      - .konan
+
+test:detekt:
+  image: eclipse-temurin:21-jdk
+  stage: test
+  script:
+    - ./gradlew detekt
+  cache:
+    key: "$CI_COMMIT_REF_NAME"
+    policy: pull
+    paths:
+      - build
+      - cartouche/build
+      - cartouche-api/build
+      - cartouche-benchmarks/build
+      - cartouche-cache/build
+      - cartouche-cli/build
+      - cartouche-texdef/build
+      - cartouche-engine/build
+      - .gradle
+
+test:tapmoc:
+  image: eclipse-temurin:21-jdk
+  stage: test
+  script:
+    - ./gradlew tapmocCheckClassFileVersions tapmocCheckDependencies tapmocCheckKotlinMetadataVersions
+  cache:
+    key: "$CI_COMMIT_REF_NAME"
+    policy: pull
+    paths:
+      - build
+      - cartouche/build
+      - cartouche-api/build
+      - cartouche-benchmarks/build
+      - cartouche-cache/build
+      - cartouche-cli/build
+      - cartouche-texdef/build
+      - cartouche-engine/build
+      - .gradle
+
+test:spotless:
+  image: eclipse-temurin:21-jdk
+  stage: test
+  script:
+    - ./gradlew spotlessCheck changelogCheck
+  cache:
+    key: "$CI_COMMIT_REF_NAME"
+    policy: pull
+    paths:
+      - build
+      - cartouche/build
+      - cartouche-api/build
+      - cartouche-benchmarks/build
+      - cartouche-cache/build
+      - cartouche-cli/build
+      - cartouche-texdef/build
+      - cartouche-engine/build
+      - .gradle
+
+test:docs:
+  image: eclipse-temurin:21-jdk
+  stage: test
+  script:
+    - ./gradlew dokkaGenerateHtml
+  artifacts:
+    paths:
+      - build/dokka
+      - cartouche/build/dokka
+      - cartouche-api/build/dokka
+      - cartouche-cache/build/dokka
+      - cartouche-cli/build/dokka
+      - cartouche-texdef/build/dokka
+      - cartouche-engine/build/dokka
     expire_in: 1 week
+  cache:
+    key: "$CI_COMMIT_REF_NAME"
+    policy: pull
+    paths:
+      - build
+      - cartouche/build
+      - cartouche-api/build
+      - cartouche-benchmarks/build
+      - cartouche-cache/build
+      - cartouche-cli/build
+      - cartouche-texdef/build
+      - cartouche-engine/build
+      - .gradle
 
-# Publishing goes to the Island of TeX GitLab package registry (build.gradle.kts holds the
-# project ID) and needs the job token. TWO jobs, the daflkt pattern: pushes to main keep
-# the registry's SNAPSHOT view fresh (the build nerfs every version to -SNAPSHOT unless
-# -Prelease=true); a v* tag publishes the release itself, armed with -Prelease=true so
-# the artifacts carry exactly the tag's version. NO `when: always`: both jobs inherit the
-# default on_success, so a failed verify-stage job (the gate, the targets) is a HARD
-# dependency — a red pipeline never publishes.
-publish:snapshot:
-  stage: publish
+test:dependencyupdates:
+  image: eclipse-temurin:21-jdk
+  stage: test
   script:
-    - ./gradlew publish -PjobToken=$CI_JOB_TOKEN
-  rules:
-    - if: '$CI_COMMIT_REF_NAME == "main"'
+    - ./gradlew --no-parallel dependencyUpdates
 
-publish:release:
+publish:gitlab-cli:
+  image: eclipse-temurin:21-jdk
   stage: publish
+  # Publish only the exact distribution archive that passed both extracted
+  # smoke tests. CLI JARs never enter Maven publication.
+  resource_group: packages
+  dependencies:
+    - "build:linux:jdk21"
   script:
-    - ./gradlew publish -Prelease=true -PjobToken=$CI_JOB_TOKEN
+    - |
+      VERSION="$(cat artifacts/VERSION)"
+      ARCHIVE_NAME="cartouche-${VERSION}-jvm.zip"
+      if [ -n "$CI_COMMIT_TAG" ]; then
+        EXPECTED_VERSION="${CI_COMMIT_TAG#v}"
+        test "$VERSION" = "$EXPECTED_VERSION"
+      fi
+      test -f "artifacts/$ARCHIVE_NAME"
+      (cd artifacts && sha256sum -c SHA256SUMS)
+      PACKAGE_URL="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/cartouche-cli/${VERSION}/${ARCHIVE_NAME}"
+      if command -v curl >/dev/null 2>&1; then
+        curl --fail --location --retry 3 --header "JOB-TOKEN: $CI_JOB_TOKEN" --upload-file "artifacts/$ARCHIVE_NAME" "$PACKAGE_URL"
+      elif command -v wget >/dev/null 2>&1; then
+        wget --method=PUT --header="JOB-TOKEN: $CI_JOB_TOKEN" --body-file="artifacts/$ARCHIVE_NAME" --output-document=- "$PACKAGE_URL"
+      else
+        echo "Neither curl nor wget is available for Generic Package publication." >&2
+        exit 1
+      fi
   rules:
-    - if: '$CI_COMMIT_TAG =~ /^v/'
+    - if: '$CI_COMMIT_TAG != null'
+      when: on_success
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_TAG == null'
+      when: manual
+      allow_failure: true
+    - when: never
+
+publish:gitlab-snapshot:
+  image: eclipse-temurin:21-jdk
+  stage: publish
+  # Snapshot publication from main is manual-only and never runs in an
+  # ordinary main pipeline. Release publication remains tag-gated below.
+  # Both publication jobs update the same artifact-level Maven metadata.
+  # GitLab rejects a concurrent writer with HTTP 409, so both jobs join the
+  # same resource group and take turns across pipelines of this project.
+  resource_group: packages
+  script:
+    - ./gradlew --no-parallel publish -PjobToken="$CI_JOB_TOKEN"
+  cache:
+    key: "$CI_COMMIT_REF_NAME"
+    policy: push
+    paths:
+      - build
+      - cartouche/build
+      - cartouche-api/build
+      - cartouche-benchmarks/build
+      - cartouche-cache/build
+      - cartouche-cli/build
+      - cartouche-texdef/build
+      - cartouche-engine/build
+      - .gradle
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_TAG == null'
+      when: manual
+      allow_failure: true
+    - when: never
+
+publish:gitlab:
+  image: eclipse-temurin:21-jdk
+  stage: publish
+  # Share the snapshot job's lock so a tag release cannot race a branch
+  # publication while either job updates the registry's Maven metadata.
+  resource_group: packages
+  script:
+    - |
+      RELEASE_VERSION="$(./gradlew -q properties -Prelease=true | sed -n 's/^version: //p')"
+      if [ "$CI_COMMIT_TAG" != "v$RELEASE_VERSION" ]; then
+        echo "Release tag '$CI_COMMIT_TAG' does not match changelog version 'v$RELEASE_VERSION'." >&2
+        exit 1
+      fi
+    - ./gradlew --no-parallel publish -Prelease=true -PjobToken="$CI_JOB_TOKEN"
+  cache:
+    key: "$CI_COMMIT_REF_NAME"
+    policy: push
+    paths:
+      - build
+      - cartouche/build
+      - cartouche-api/build
+      - cartouche-benchmarks/build
+      - cartouche-cache/build
+      - cartouche-cli/build
+      - cartouche-texdef/build
+      - cartouche-engine/build
+      - .gradle
+  rules:
+    - if: '$CI_COMMIT_TAG != null'
+      when: on_success
+    - when: never

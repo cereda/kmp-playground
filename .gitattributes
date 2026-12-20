@@ -1,0 +1,9 @@
+# Keep the Windows wrapper's native line endings while teaching Git
+# that its carriage returns are part of the line terminator.
+*.bat text eol=crlf whitespace=cr-at-eol
+
+# Unix wrappers and source files use LF.
+gradlew text eol=lf
+*.kt text eol=lf
+*.kts text eol=lf
+cartouche-engine/src/commonTest/resources/** text eol=lf
