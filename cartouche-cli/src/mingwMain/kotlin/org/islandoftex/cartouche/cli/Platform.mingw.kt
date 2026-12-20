@@ -22,13 +22,10 @@ import platform.windows.CreateProcessW
 import platform.windows.FILE_ATTRIBUTE_NORMAL
 import platform.windows.FILE_SHARE_DELETE
 import platform.windows.FILE_SHARE_READ
-import platform.windows.ERROR_BROKEN_PIPE
-import platform.windows.ERROR_HANDLE_EOF
 import platform.windows.FILE_SHARE_WRITE
 import platform.windows.GENERIC_READ
 import platform.windows.GetConsoleOutputCP
 import platform.windows.GetExitCodeProcess
-import platform.windows.GetLastError
 import platform.windows.GetStdHandle
 import platform.windows.INFINITE
 import platform.windows.INVALID_HANDLE_VALUE
@@ -106,23 +103,16 @@ internal object MingwRequestFileSystem : RequestFileSystem {
         memScoped {
             val buffer = allocArray<ByteVar>(READ_BUFFER_SIZE)
             val count = alloc<UIntVar>()
-            var done = false
-            while (!done) {
+            while (true) {
                 val read = ReadFile(handle, buffer, READ_BUFFER_SIZE.toUInt(), count.ptr, null)
                 if (read == 0) {
-                    val error = GetLastError()
-                    done = error == ERROR_BROKEN_PIPE.toUInt() || error == ERROR_HANDLE_EOF.toUInt()
-                    if (!done) {
-                        return null
-                    }
-                } else {
-                    val size = count.value.toInt()
-                    if (size == 0) {
-                        done = true
-                    } else {
-                        repeat(size) { index -> bytes += buffer[index] }
-                    }
+                    return null
                 }
+                val size = count.value.toInt()
+                if (size == 0) {
+                    break
+                }
+                repeat(size) { index -> bytes += buffer[index] }
             }
         }
         return bytes.toByteArray()

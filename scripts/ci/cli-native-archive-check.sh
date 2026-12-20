@@ -36,7 +36,7 @@ case "$archive_name" in
         ;;
 esac
 
-entries=$(jar tf "$zip_path" | tr -d '\r' | sort)
+entries=$(jar tf "$zip_path" | sort)
 expected=$(printf '%s\n' "$folder/" "$folder/bin/" "$folder/bin/$executable_name" | sort)
 if [ "$entries" != "$expected" ]; then
     echo "Unexpected entries in $archive_name:" >&2

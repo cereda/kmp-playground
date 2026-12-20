@@ -135,8 +135,7 @@ class JvmMainTest {
                 launcher.launch("/definitely/missing-editor", emptyList())
             }
         assertEquals(ExitCode.MISSING_ASSET, missing.exitCode)
-        val command = successfulProcessCommand()
-        assertEquals(0, launcher.launch(command.first, command.second))
+        assertEquals(0, launcher.launch("/bin/sh", listOf("-c", "exit 0")))
     }
 
     @Test
@@ -159,18 +158,10 @@ class JvmMainTest {
         } finally {
             Files.deleteIfExists(file)
         }
-        val command = successfulProcessCommand()
-        assertEquals(0, platformEditorLauncher().launch(command.first, command.second))
+        assertEquals(0, platformEditorLauncher().launch("/bin/sh", listOf("-c", "exit 0")))
         assertTrue(platformCliPresentation(JvmCliEnvironment) is MordantCliPresentation)
         val runtime = preparePlatformCliRuntime()
         assertEquals(JvmCliEnvironment, runtime.environment)
         assertTrue(runtime.outputEncoding.canEncode("plain"))
     }
-
-    private fun successfulProcessCommand(): Pair<String, List<String>> =
-        if (System.getProperty("os.name").orEmpty().contains("win", ignoreCase = true)) {
-            "cmd.exe" to listOf("/c", "exit 0")
-        } else {
-            "/bin/sh" to listOf("-c", "exit 0")
-        }
 }
