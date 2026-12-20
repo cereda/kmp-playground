@@ -98,6 +98,7 @@ class CacheCliJvmTest {
     fun `cache prune removes entries whose stamps changed`() {
         val directory = Files.createTempDirectory("cartouche-cache-prune")
         val input = directory.resolve("input.tex")
+        val inputArgument = input.toString().replace('\\', '/')
         Files.writeString(input, "one")
         try {
             var inspections = 0
@@ -124,8 +125,8 @@ class CacheCliJvmTest {
                     runnerFactory = { runner },
                     cacheDirectory = directory.resolve("v1").toString(),
                 )
-            testCli("meaning --input $input foo", executor = executor).requireStatus(0)
-            testCli("meaning --input $input foo", executor = executor).requireStatus(0)
+            testCli("meaning --input $inputArgument foo", executor = executor).requireStatus(0)
+            testCli("meaning --input $inputArgument foo", executor = executor).requireStatus(0)
             assertEquals(1, inspections)
 
             Files.writeString(input, "two-longer")
@@ -160,7 +161,7 @@ class CacheCliJvmTest {
             val session =
                 InspectionSession(
                     target = TeXTarget.Plain(),
-                    dependencies = listOf(InputDependency(input.toString())),
+                    dependencies = listOf(InputDependency(input.toString().replace('\\', '/'))),
                 )
             val key = InspectionCacheKey("engine", session, Query.Meaning(sequence))
             val result = QueryResult.Meaning(Query.Meaning(sequence), "macro:->value")
