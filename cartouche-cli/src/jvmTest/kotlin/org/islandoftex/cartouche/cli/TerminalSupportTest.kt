@@ -16,8 +16,12 @@ class TerminalSupportTest {
         assertTrue(TerminalUnicodeSupport.supportsGlyphs(StandardCharsets.UTF_8))
         assertFalse(TerminalUnicodeSupport.supportsGlyphs(StandardCharsets.US_ASCII))
         assertFalse(TerminalUnicodeSupport.supportsGlyphs(StandardCharsets.ISO_8859_1))
-        assertNotNull(TerminalUnicodeSupport.defaultOutputCharset())
-        assertTrue(defaultTerminalEncoding().canEncode("→"))
+        val defaultCharset = TerminalUnicodeSupport.defaultOutputCharset()
+        assertNotNull(defaultCharset)
+        assertEquals(
+            TerminalUnicodeSupport.supportsGlyphs(defaultCharset),
+            defaultTerminalEncoding().canEncode(TerminalGlyphs.UNICODE_GLYPH_PROBE),
+        )
     }
 
     @Test

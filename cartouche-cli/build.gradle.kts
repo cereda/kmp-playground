@@ -144,13 +144,15 @@ fun registerNativeDistZip(
         tasks.named<KotlinNativeLink>(
             "linkReleaseExecutable${targetName.replaceFirstChar { it.uppercase() }}",
         )
+    val executableFile = linkTask.flatMap { task -> task.outputFile }
     val folderName = "cartouche-${project.version}-$archivePlatform"
     tasks.register<Zip>("${targetName}DistZip") {
         group = "distribution"
         description = "Packages the $archivePlatform native Cartouche CLI distribution."
         archiveFileName.set("cartouche-${project.version}-$archivePlatform.zip")
         destinationDirectory.set(layout.buildDirectory.dir("distributions"))
-        from(linkTask) {
+        dependsOn(linkTask)
+        from(executableFile) {
             into("$folderName/bin")
             rename { executableName }
             filePermissions {

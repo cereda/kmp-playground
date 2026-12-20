@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.15.1] - 2026-12-20
+
+### Fixed
+
+* Native macOS CLI distribution archives now contain only the executable at `bin/cartouche`, excluding Kotlin/Native `.dSYM` debug bundles.
+* Native Windows CLI standard-input request loading now treats broken-pipe and handle-EOF results as end-of-stream, so piped request documents are decoded and processed instead of failing with exit code `3`.
+* CLI JVM tests now use Windows-safe input paths and editor launch commands, and the default terminal encoding assertion no longer assumes Unicode support on every platform.
+* Native archive verification strips CRLF output from the Windows `jar` tool, and native Windows tests cover request-file loading and editor launch/status handling.
+
 ## [0.15.0] - 2026-12-20
 
 ### Added
