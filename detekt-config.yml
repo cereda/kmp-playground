@@ -5,19 +5,19 @@ comments:
   active: true
   UndocumentedPublicFunction:
     active: true
-    excludes: ['**/commonTest/**', '**/jvmTest/**', '**/nativeTest/**', '**/posixTest/**', '**/mingwX64Test/**', '**/macosArm64Test/**']
+    excludes: ['**/commonTest/**', '**/jvmTest/**', '**/nativeTest/**', '**/posixTest/**', '**/mingwTest/**', '**/mingwX64Test/**', '**/macosArm64Test/**']
   UndocumentedPublicClass:
     active: true
-    excludes: ['**/commonTest/**', '**/jvmTest/**', '**/nativeTest/**', '**/posixTest/**', '**/mingwX64Test/**', '**/macosArm64Test/**']
+    excludes: ['**/commonTest/**', '**/jvmTest/**', '**/nativeTest/**', '**/posixTest/**', '**/mingwTest/**', '**/mingwX64Test/**', '**/macosArm64Test/**']
   UndocumentedPublicProperty:
     active: true
-    excludes: ['**/commonTest/**', '**/jvmTest/**', '**/nativeTest/**', '**/posixTest/**', '**/mingwX64Test/**', '**/macosArm64Test/**']
+    excludes: ['**/commonTest/**', '**/jvmTest/**', '**/nativeTest/**', '**/posixTest/**', '**/mingwTest/**', '**/mingwX64Test/**', '**/macosArm64Test/**']
 
 naming:
   active: true
   FunctionNaming:
     active: true
-    excludes: ['**/commonTest/**', '**/jvmTest/**', '**/nativeTest/**', '**/posixTest/**', '**/mingwX64Test/**', '**/macosArm64Test/**']
+    excludes: ['**/commonTest/**', '**/jvmTest/**', '**/nativeTest/**', '**/posixTest/**', '**/mingwTest/**', '**/mingwX64Test/**', '**/macosArm64Test/**']
     ignoreAnnotated: ['Test']
 
 complexity:
