@@ -84,6 +84,34 @@ class EngineAssetResolverContextTest {
     }
 
     @Test
+    fun `legacy kpsewhich context lookup falls back to individual files`() {
+        val fileSystem = FakeEngineFileSystem()
+        val runner =
+            ContextResolverRunner().apply {
+                blanksForMissing = false
+            }
+        runner.paths["system.tex"] = "/tex/system.tex"
+        fileSystem.files["/tex/system.tex"] = "system"
+        val resolver = EngineAssetResolver(runner, TeXEngineConfiguration(), fileSystem)
+
+        val resolved =
+            resolver.resolveContextSourcePaths(
+                paths = listOf("missing.tex", "system.tex"),
+                workingDirectory = "/work",
+            )
+
+        assertEquals(listOf("/tex/system.tex"), resolved)
+        assertEquals(
+            listOf(
+                listOf("--format=tex", "--", "missing.tex", "system.tex"),
+                listOf("--format=tex", "--", "missing.tex"),
+                listOf("--format=tex", "--", "system.tex"),
+            ),
+            runner.commands.map { command -> command.arguments },
+        )
+    }
+
+    @Test
     fun `ConTeXt loaded source resolution handles empty inputs and missing tools`() {
         val fileSystem = FakeEngineFileSystem()
         fileSystem.executables.remove("kpsewhich")
@@ -361,6 +389,7 @@ class EngineAssetResolverContextTest {
 
 private class ContextResolverRunner : ProcessRunner {
     val commands: MutableList<ProcessCommand> = mutableListOf()
+    var blanksForMissing: Boolean = true
     val paths: MutableMap<String, String> = mutableMapOf()
 
     override fun run(command: ProcessCommand): ProcessResult {
@@ -377,10 +406,16 @@ private class ContextResolverRunner : ProcessRunner {
                 listOf(command.arguments.last())
             }
         val answers = requested.map { name -> paths[name] }
+        val output =
+            if (blanksForMissing) {
+                answers.joinToString("\n") { path -> path.orEmpty() }
+            } else {
+                answers.filterNotNull().joinToString("\n")
+            }
         return if (answers.all { path -> path != null }) {
-            ProcessResult(0, answers.joinToString("\n") { path -> path.orEmpty() }, "")
+            ProcessResult(0, output, "")
         } else {
-            ProcessResult(1, answers.joinToString("\n") { path -> path.orEmpty() }, "")
+            ProcessResult(1, output, "")
         }
     }
 }

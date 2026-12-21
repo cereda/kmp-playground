@@ -84,6 +84,7 @@ internal class FacadeInspectionExecutor(
         jobs: Int,
     ): List<QueryReport> {
         require(jobs > 0) { "The job count must be positive." }
+        requests.forEach(::validateBackendTargetCompatibility)
         val localFacades = mutableMapOf<BackendChoice, Cartouche>()
         requests.forEach { request ->
             localFacades.getOrPut(request.backend) {
@@ -96,11 +97,13 @@ internal class FacadeInspectionExecutor(
                     requests.map { request ->
                         MutableList<QueryResult?>(request.queries.size) { null }
                     }
-                val memo = InvocationQueryMemo(this)
-                if (jobs == 1) {
-                    executeSequentially(requests, localFacades, memo, results)
-                } else {
-                    executeInParallel(requests, localFacades, memo, results, jobs)
+                coroutineScope {
+                    val memo = InvocationQueryMemo(this)
+                    if (jobs == 1) {
+                        executeSequentially(requests, localFacades, memo, results)
+                    } else {
+                        executeInParallel(requests, localFacades, memo, results, jobs)
+                    }
                 }
                 requests.mapIndexed { index, request ->
                     QueryReport(

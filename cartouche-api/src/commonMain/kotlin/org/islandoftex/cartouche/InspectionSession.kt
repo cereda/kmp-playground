@@ -126,14 +126,18 @@ public data class InspectionSession(
                 is TeXTarget.Plain -> false
             }
         if (!compatible) {
-            val targets =
-                when (target) {
-                    is TeXTarget.Plain -> "LaTeX or ConTeXt"
-                    else -> "the selected target"
+            val requiredTarget =
+                when (query.componentKind) {
+                    ComponentKind.PACKAGE,
+                    ComponentKind.CLASS,
+                    -> "LaTeX"
+
+                    ComponentKind.PRODUCT,
+                    ComponentKind.COMPONENT,
+                    -> "ConTeXt"
                 }
             throw InvalidRequestException(
-                "The ${query.kindName} query for '${query.componentKind}' is not available for " +
-                    "$targets targets.",
+                "The ${query.kindName} query for '${query.componentKind}' requires a $requiredTarget target.",
             )
         }
     }

@@ -660,6 +660,43 @@ class EngineAssetResolverTest {
     }
 
     @Test
+    fun `legacy kpsewhich batch output falls back to per-file lookups`() {
+        val fileSystem = completeFileSystem()
+        val runner =
+            ResolverRunner().apply {
+                blanksForMissing = false
+            }
+        val resolver = EngineAssetResolver(runner, TeXEngineConfiguration(), fileSystem)
+        val session =
+            session(
+                TeXTarget.LaTeX(),
+                DocumentClass("missingclass"),
+                dependencies = listOf(PackageDependency("amsmath")),
+            )
+
+        val resolution = resolver.resolve(session, query(QueryKind.MEANING))
+
+        assertFalse(resolution.isComplete)
+        assertEquals(
+            "/tex/amsmath.sty",
+            resolution.resolvedPaths[EngineAssetRequirement.Package("amsmath")],
+        )
+        assertEquals(
+            listOf("LaTeX document class: missingclass.cls"),
+            resolution.missing.map { requirement -> requirement.displayName },
+        )
+        val individual =
+            runner.commands
+                .filter { command ->
+                    command.executable == "/bin/kpsewhich" &&
+                        command.arguments.firstOrNull() == "--format=tex" &&
+                        "--" !in command.arguments
+                }.map { command -> command.arguments }
+        assertTrue(listOf("--format=tex", "missingclass.cls") in individual)
+        assertTrue(listOf("--format=tex", "amsmath.sty") in individual)
+    }
+
+    @Test
     fun `kpathsea lookups are shared across distinct sessions`() {
         val fileSystem = completeFileSystem()
         fileSystem.files["/tex/book.cls"] = "class"
@@ -941,6 +978,7 @@ class EngineAssetResolverTest {
 
 private class ResolverRunner : ProcessRunner {
     val commands: MutableList<ProcessCommand> = mutableListOf()
+    var blanksForMissing: Boolean = true
     val paths: MutableMap<String, String> =
         mutableMapOf(
             "pdflatex" to "/formats/pdflatex.fmt",
@@ -977,10 +1015,16 @@ private class ResolverRunner : ProcessRunner {
                 listOf(command.arguments.last())
             }
         val answers = requested.map { name -> paths[name] }
+        val output =
+            if (blanksForMissing) {
+                answers.joinToString("\n") { path -> path.orEmpty() }
+            } else {
+                answers.filterNotNull().joinToString("\n")
+            }
         return if (answers.all { path -> path != null }) {
-            ProcessResult(0, answers.joinToString("\n") { path -> path.orEmpty() }, "")
+            ProcessResult(0, output, "")
         } else {
-            ProcessResult(1, answers.joinToString("\n") { path -> path.orEmpty() }, "not found")
+            ProcessResult(1, output, "not found")
         }
     }
 }

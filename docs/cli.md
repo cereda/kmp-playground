@@ -5,7 +5,7 @@
 The `cartouche` command-line interface is Cartouche's semantic CLI over the
 unified `InspectionSession` / `Query` / `QueryResult` API. It provides bounded
 parallel inspections, a default TreasureMap-backed persistent cache for
-inspection answers and positive host probe facts rooted through Homeport, rich
+inspection answers and positive host probe facts, rich
 terminal presentation with Unicode glyph policies, rounded panels, ruled
 tables, interactive diagnostics, shell completion, engine and CLI performance
 features, plain-TeX origin and source lookup through the first-party engine
@@ -179,11 +179,10 @@ isolated, process exceptions are not cached, and each independent query still
 runs its own generated TeX document and probe sequence.
 
 The CLI wraps each selected backend in `CachedInspectionBackend` with a
-`TreasureMapInspectionCache` rooted by default through Homeport at
-`Homeport.app("cartouche", namespace = "IoT").cache("v1")`. There is no
-`--cache-directory` flag and no time-based expiry. Successful answers and
-deterministic `NOT_FOUND` failures are cached; environment-dependent failures
-are not. Each entry records the complete deterministic key, cached names,
+`TreasureMapInspectionCache` in a dedicated default cache directory. Successful
+answers and deterministic `NOT_FOUND` failures are cached; environment-dependent
+failures are not. Entries are invalidated by file stamps plus backend and schema
+markers. Each entry records the complete deterministic key, cached names,
 backend version marker, cache schema marker, and file stamps for session
 dependencies and recovered source/origin files. A lookup opens the database
 read-only and treats missing, corrupt, mismatched, or stale entries as misses;
@@ -194,9 +193,10 @@ inspection into a failure.
 
 The same root also holds a separate `probes` TreasureMap collection managed by
 `TreasureMapProbeCache`. For `--backend engine` plans, positive executable
-resolutions, version probes, individual `kpsewhich` lookups, and complete
-ConTeXt source-lookup batches are persisted with deterministic keys, observed
-file stamps, and an allowlisted snapshot of relevant environment variables.
+resolutions, version probes, individual `kpsewhich` lookups, complete ConTeXt
+source-lookup batches, and parsed source-definition indexes are persisted with
+deterministic keys, observed file stamps, and an allowlisted snapshot of
+relevant environment variables.
 Cached executable, tool, version, and resolved-path facts are revalidated for
 executable/tool identity and readability before reuse. Negative outcomes are
 never stored; lookups treat missing, stale, corrupt, or environment-mismatched
@@ -406,7 +406,7 @@ cartouche components \
 Reports only the declared target and component selections after the same
 target-dependent validation used for inspection sessions. It performs no
 backend availability check, no TeX execution, and no path resolution or
-Kpathfinder lookup. `--context`, `--tex-option`, and `--temporary-directory`
+Kpathsea lookup. `--context`, `--tex-option`, and `--temporary-directory`
 are usage errors for this command because they are not component selections.
 Global render flags apply; `--backend` and `--jobs` have no effect because
 nothing is executed.
@@ -483,13 +483,13 @@ cartouche cache clear
 cartouche cache prune
 ```
 
-These actions operate on the default Homeport-rooted TreasureMap cache,
-including both the inspection-answer and positive-probe collections under the
-shared root. They reject inspection-session flags such as `--package`,
-`--input`, or `--module` with a usage error. Progress is written only to
-standard error, follows the global `--progress`, `--animation`, `--unicode`,
-and `--color` policies, and is suppressed for JSON output; animated progress
-cleans up like inspection progress.
+These actions operate on the default TreasureMap cache, including both the
+inspection-answer and positive-probe collections under the shared root. They
+reject inspection-session flags such as `--package`, `--input`, or `--module`
+with a usage error. Progress is written only to standard error, follows the
+global `--progress`, `--animation`, `--unicode`, and `--color` policies, and is
+suppressed for JSON output; animated progress cleans up like inspection
+progress.
 
 - `status` reports `directory`, `available`, `entries` (both collections),
   `bytes` (the shared root disk size), and `schema`.
@@ -508,7 +508,7 @@ Text mode uses the stable `key: value` form (interactive terminals render a
 {"schemaVersion":1,"action":"prune","directory":"...","available":true,"pruned":1}
 ```
 
-If Homeport cannot resolve a cache directory, `available` is `false`,
+If the default cache directory is unavailable, `available` is `false`,
 `directory` is `null` (`<unavailable>` in text), counts are `0`, and
 inspections continue uncached.
 
@@ -520,9 +520,9 @@ query flags; `--backend` is also not combined with a request document because
 each plan selects its backend explicitly. Passing `--backend` or any common
 inspection-session flag (such as `--package` or `--context`) to `request` is a
 usage error. Global flags such as `--output`, `--color`, `--progress`,
-`--animation`, `--unicode`, and `--jobs` still apply. Homeport's default
-persistent cache still applies to plans. The file is decoded as strict UTF-8; invalid UTF-8 is a request-document usage error with
-exit code `2`.
+`--animation`, `--unicode`, and `--jobs` still apply. The default persistent
+cache still applies to plans. The file is decoded as strict UTF-8; invalid UTF-8
+is a request-document usage error with exit code `2`.
 
 Schema version 1:
 
@@ -625,8 +625,8 @@ Query kinds:
 | `inspect` | `controlSequence`: string |
 | `meaning` | `controlSequence`: string |
 | `value` | `controlSequence`: string |
-| `origin` | `controlSequence`: string (LaTeX and ConTeXt) |
-| `source` | `controlSequence`: string (LaTeX and ConTeXt) |
+| `origin` | `controlSequence`: string (source-capable target; plain TeX requires `engine`) |
+| `source` | `controlSequence`: string (source-capable target; plain TeX requires `engine`) |
 | `environment-endpoints` | `environmentName`: string |
 | `pgf-key` | `path`: string; `mode`: `common` or `exact`, default `common` (LaTeX only) |
 | `definition-catalog` | `scope`: `selected-components` or `session`, default `selected-components`; `visibility`: `user` or `complete`, default `user`; `detail`: `names`, `meanings`, or `full`, default `meanings`; `ignoredCommands`: string array, default `[]`; `ignoredPatterns`: string array, default `[]` |
@@ -671,8 +671,7 @@ Reports the selected backend's machine-readable capabilities from
 - backend-specific limitations derived from those capabilities.
 
 Origin and source are core query capabilities for source-capable targets, not
-optional backend features; `PLAIN_ORIGIN` and `PLAIN_SOURCE` are not part of
-the current API.
+optional backend features.
 `capabilities` probes and reports the selected backend even when its
 `available` field is `false`; a launch failure exits `3` and a process failure
 exits `4`.
@@ -688,7 +687,7 @@ available: true
 formats: plain, latex
 engines: pdf, lua, xe
 queries: inspect, meaning, value, origin, source, environment-endpoints, pgf-key, definition-catalog, component-metadata
-features: session-catalog, temporary-directory
+features: <none>
 ```
 
 JSON output is a compact object:
@@ -702,7 +701,7 @@ JSON output is a compact object:
   "formats": ["plain", "latex"],
   "engines": ["pdf", "lua", "xe"],
   "queries": ["inspect", "meaning", "value", "origin", "source", "environment-endpoints", "pgf-key", "definition-catalog", "component-metadata"],
-  "features": ["session-catalog", "temporary-directory"]
+  "features": []
 }
 ```
 

@@ -235,6 +235,15 @@ class ReplTest {
     }
 
     @Test
+    fun `repl line help hides the nested repl command`() {
+        val help = testCli("repl", replInput = scriptedReplInput("--help"))
+
+        help.requireStatus(0)
+        assertContains(help.stdout, "meaning")
+        assertFalse(help.stdout.contains("repl"))
+    }
+
+    @Test
     fun `repl treats malformed UTF-8 and read failures as fatal usage errors`() {
         val malformedExecutor = RecordingExecutor()
         val malformed =

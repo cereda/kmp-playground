@@ -453,16 +453,14 @@ internal class EngineControlSequenceQueries(
         val isContext = session.target is TeXTarget.Context
         val additionalSources = additionalSourcePaths(session, resolution, execution)
         val includeDocument = isContext || isPlain
-        val formatSources = if (isPlain) emptyList() else allFormatSources
-        val fallbackSources = if (isPlain) allFormatSources else emptyList()
         val location =
             locateWithSources(
                 locator = locator,
                 query = query,
                 execution = execution,
-                formatSources = formatSources,
+                formatSources = allFormatSources,
                 additionalSources = additionalSources,
-                fallbackSources = fallbackSources,
+                fallbackSources = emptyList(),
                 includeDocument = includeDocument,
             )
         if (location != null || !isContext) {
@@ -480,7 +478,7 @@ internal class EngineControlSequenceQueries(
                 locator = locator,
                 query = query,
                 execution = execution,
-                formatSources = formatSources,
+                formatSources = allFormatSources,
                 additionalSources = additionalSources,
                 fallbackSources = preloadedSources,
                 includeDocument = true,

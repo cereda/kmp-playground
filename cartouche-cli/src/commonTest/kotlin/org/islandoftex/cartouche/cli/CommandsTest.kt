@@ -473,7 +473,7 @@ class CommandsTest {
 
         val result =
             testCli(
-                "meaning --target context --engine luametatex " +
+                "--backend engine meaning --target context --engine luametatex " +
                     "--module mymodule --environment-file myenv.tex " +
                     "--product myproduct.tex --component mycomponent.tex --module other " +
                     "--context environment:itemize --context before:\\\\before " +
@@ -506,6 +506,21 @@ class CommandsTest {
         )
         assertEquals(listOf("--compact"), session.texOptions)
         assertEquals("/tmp/cartouche", session.temporaryDirectory)
+    }
+
+    @Test
+    fun `ConTeXt requests reject the default texdef backend before probing`() {
+        val executor = RecordingExecutor()
+
+        val result =
+            testCli(
+                "meaning --target context --engine luametatex foo",
+                executor = executor,
+            )
+
+        result.requireStatus(2)
+        assertTrue(executor.ensuredBackends.isEmpty())
+        assertTrue(executor.requests.isEmpty())
     }
 
     @Test
@@ -614,12 +629,12 @@ class CommandsTest {
             Triple("origin --target latex foo", Query.Origin(ControlSequence("foo")), 0),
             Triple("source --target latex foo", Query.Source(ControlSequence("foo")), 0),
             Triple(
-                "origin --target context --engine luametatex foo",
+                "origin --backend engine --target context --engine luametatex foo",
                 Query.Origin(ControlSequence("foo")),
                 0,
             ),
             Triple(
-                "source --target context --engine luametatex foo",
+                "source --backend engine --target context --engine luametatex foo",
                 Query.Source(ControlSequence("foo")),
                 0,
             ),
@@ -744,6 +759,32 @@ class CommandsTest {
             testCli(arguments, executor = rejected).requireStatus(2)
             assertTrue(rejected.requests.isEmpty())
         }
+    }
+
+    @Test
+    fun `components help lists only accepted component options`() {
+        val help = testCli("components --help")
+
+        help.requireStatus(0)
+        listOf(
+            "--target",
+            "--engine",
+            "--development",
+            "--class",
+            "--class-option",
+            "--package",
+            "--package-option",
+            "--input",
+            "--module",
+            "--environment-file",
+            "--product",
+            "--component",
+        ).forEach { option -> assertContains(help.stdout, option) }
+        listOf(
+            "--context",
+            "--tex-option",
+            "--temporary-directory",
+        ).forEach { option -> assertFalse(help.stdout.contains(option)) }
     }
 
     @Test
@@ -956,7 +997,7 @@ class CommandsTest {
     fun `metadata product and component preserve names and require ConTeXt`() {
         val productExecutor = RecordingExecutor()
         testCli(
-            "metadata product --target context --engine luametatex first second",
+            "metadata product --backend engine --target context --engine luametatex first second",
             executor = productExecutor,
         ).requireStatus(0)
         assertEquals(
@@ -969,7 +1010,7 @@ class CommandsTest {
 
         val componentExecutor = RecordingExecutor()
         testCli(
-            "metadata component --target context --engine luametatex one two",
+            "metadata component --backend engine --target context --engine luametatex one two",
             executor = componentExecutor,
         ).requireStatus(0)
         assertEquals(
@@ -981,7 +1022,7 @@ class CommandsTest {
         )
         testCli("metadata product first").requireStatus(2)
         testCli("metadata component --target latex first").requireStatus(2)
-        testCli("metadata product --target context --engine luametatex first").requireStatus(0)
+        testCli("metadata product --backend engine --target context --engine luametatex first").requireStatus(0)
     }
 
     @Test

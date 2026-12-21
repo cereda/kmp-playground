@@ -144,6 +144,7 @@ internal abstract class CartoucheCommand(
         globals: ResolvedGlobalOptions,
         transformResult: (QueryResult) -> QueryResult = { result -> result },
     ) {
+        requests.forEach(::validateBackendTargetCompatibility)
         requests.forEach { request -> executor.ensureAvailable(request.backend) }
         val queryCount = requests.sumOf { request -> request.queries.size }
         val reports =
@@ -483,7 +484,7 @@ internal class ComponentsCommand(
         executor = executor,
         commandHelp = "Reports the declared target and component selections of an inspection session.",
     ) {
-    private val sessionOptions by SessionOptions(preParsed)
+    private val sessionOptions by SessionOptions(preParsed, componentOnly = true)
 
     override fun executeCommand() {
         val globals = resolveGlobals()
@@ -515,6 +516,9 @@ internal class ReplCommand(
         executor = executor,
         commandHelp = "Reads and executes Cartouche commands line by line.",
     ) {
+    override val hiddenFromHelp: Boolean
+        get() = root.insideRepl
+
     override fun executeCommand() {
         rejectInspectionSessionOptions()
         if (root.insideRepl) {
@@ -970,8 +974,13 @@ internal class EditCommand(
         val globals = resolveGlobals()
         val session = sessionOptions.toSession()
         if (session.target !is TeXTarget.SourceCapable) {
-            usageError("The edit command requires a LaTeX or ConTeXt target.")
+            usageError("The edit command requires a source-capable target (plain TeX, LaTeX, or ConTeXt).")
         }
+        val editor =
+            editorValues.singleOptionOrNull("--editor")
+                ?: environment.variable("VISUAL")?.takeIf { it.isNotBlank() }
+                ?: environment.variable("EDITOR")?.takeIf { it.isNotBlank() }
+                ?: usageError("No editor is configured; use --editor or set VISUAL or EDITOR.")
         val queries =
             try {
                 names.flatMap { name ->
@@ -987,16 +996,12 @@ internal class EditCommand(
             } catch (invalid: IllegalArgumentException) {
                 usageError(invalid.message ?: "The edit request is invalid.")
             }
+        validateBackendTargetCompatibility(request)
         executor.ensureAvailable(request.backend)
         val report =
             presentation.withProgress(progressMessage(queries.size), globals) {
                 executor.execute(request)
             }
-        val editor =
-            editorValues.singleOptionOrNull("--editor")
-                ?: environment.variable("VISUAL")?.takeIf { it.isNotBlank() }
-                ?: environment.variable("EDITOR")?.takeIf { it.isNotBlank() }
-                ?: usageError("No editor is configured; use --editor or set VISUAL or EDITOR.")
         names.forEachIndexed { index, name ->
             val origin = report.results[index * 2] as? QueryResult.Origin
             val source = report.results[index * 2 + 1] as? QueryResult.Source

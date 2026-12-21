@@ -229,10 +229,10 @@ targets reject `LUAMETATEX`. The engine mapping is explicit:
 Plain TeX, LaTeX, and ConTeXt are supported target modes. `TeXTarget` exposes
 the public `SourceCapable` marker, implemented by `Plain`, `LaTeX`, and
 `Context`. `Query.Origin` and `Query.Source` require a source-capable target.
-The first-party engine backend resolves plain-TeX definitions from selected
-`--input` files, recorder/load-order sources, caller context code in the
-generated inspection document, and preloaded plain-format sources (`plain.tex`
-plus the optional engine format source) with strict textual provenance.
+The first-party engine backend resolves plain-TeX definitions from preloaded
+plain-format sources (`plain.tex` plus the optional engine format source),
+selected `--input` files, recorder/load-order sources, and caller context code
+in the generated inspection document, with strict textual provenance.
 Primitives and generated definitions without a locatable declaration return
 `NOT_FOUND`; missing required format sources remain `MISSING_ASSET`. The
 transitional `texdef` backend reports plain-TeX origin and source as
@@ -791,7 +791,8 @@ backend version marker, and observed file stamps for session dependencies and
 recovered source/origin files. Reads open the database read-only and treat
 missing, stale, corrupt, or marker-mismatched entries as misses; writes claim
 the single-writer lock, heal a corrupt directory once, and otherwise skip the
-write so inspections continue uncached. There is no time-based expiry.
+write so inspections continue uncached. Entries are invalidated by file stamps
+plus backend and schema markers.
 `CachedInspectionBackend` supplies its delegate's version marker to the
 TreasureMap cache, and the CLI exposes store counts, byte size, clearing, and
 stale-entry pruning without adding cache-specific inspection flags.
@@ -1027,9 +1028,10 @@ declaration in a loaded format source, while primitives and generated commands
 without a recognized declaration remain `NOT_FOUND`. Plain-TeX origin and
 source lookup uses the same recorder/source-locator machinery with `plain.tex`
 as the required preloaded format source and the engine-specific format source
-as an optional candidate; caller context snippets are scanned only within
-their generated-document ranges, and the generated document itself is excluded
-from whole-file recorder candidates. The scanner masks comments and verbatim regions,
+as an optional candidate; those format sources are searched before selected
+inputs and whole-file recorder candidates, caller context snippets are scanned
+only within their generated-document ranges, and the generated document itself
+is excluded from whole-file recorder candidates. The scanner masks comments and verbatim regions,
 distinguishes direct control-word and control-symbol boundaries, maps literal
 `\csname` declarations to their static name, recognizes ConTeXt modifiers,
 allocators, installer-generated command handlers, head, framed, framed-text,
@@ -1287,12 +1289,11 @@ semaphore on the IO dispatcher; reports retain request and query order,
 diagnostics remain deterministic, and the first boundary or backend failure
 cancels queued work and propagates unchanged. The default persistent cache
 wraps each selected backend with `CachedInspectionBackend` and
-`TreasureMapInspectionCache` rooted through
-`Homeport.app("cartouche", namespace = "IoT").cache("v1")`; the first-party
-engine backend additionally receives a `TreasureMapProbeCache` over the same
-directory so positive host probes and asset resolutions persist in the separate
-`probes` collection. For that backend, the CLI starts a cold cache preparation
-in the background on the first queued probe store and drains queued probe
+`TreasureMapInspectionCache` in the dedicated default cache directory; the
+first-party engine backend additionally receives a `TreasureMapProbeCache` over
+the same directory so positive host probes and asset resolutions persist in
+the separate `probes` collection. For that backend, the CLI starts a cold cache
+preparation in the background on the first queued probe store and drains queued probe
 stores on a background writer while engine and Kpathsea processes continue;
 reads during an in-flight preparation miss instead of racing it, and the
 invocation joins preparation and drains all queued stores before returning or

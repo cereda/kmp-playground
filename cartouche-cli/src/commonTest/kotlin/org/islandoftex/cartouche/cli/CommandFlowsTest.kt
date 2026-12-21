@@ -14,6 +14,7 @@ import org.islandoftex.cartouche.TeXTarget
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class CommandFlowsTest {
     @Test
@@ -56,6 +57,33 @@ class CommandFlowsTest {
         assertEquals(Query.Meaning(ControlSequence("foo")), executor.requests[0].queries.single())
         assertEquals(Query.Value(ControlSequence("bar")), executor.requests[1].queries.single())
         assertContains(result.stdout, "\"plans\":[")
+    }
+
+    @Test
+    fun `request documents reject texdef ConTeXt plans before probing`() {
+        val executor = RecordingExecutor()
+        val json =
+            """
+            {
+              "schemaVersion": 1,
+              "plans": [{
+                "backend": "texdef",
+                "session": {"target": {"format": "context", "engine": "luametatex"}},
+                "queries": [{"kind": "meaning", "controlSequence": "section"}]
+              }]
+            }
+            """.trimIndent()
+
+        val result =
+            testCli(
+                "request plan.json",
+                executor = executor,
+                requestLoader = RequestLoader { path -> json },
+            )
+
+        result.requireStatus(2)
+        assertTrue(executor.ensuredBackends.isEmpty())
+        assertTrue(executor.requests.isEmpty())
     }
 
     @Test
@@ -179,7 +207,7 @@ class CommandFlowsTest {
 
         val result =
             testCli(
-                "edit --target context --engine luametatex --editor ed foo",
+                "edit --backend engine --target context --engine luametatex --editor ed foo",
                 executor = executor,
                 editorLauncher = launcher,
             )
@@ -249,9 +277,28 @@ class CommandFlowsTest {
         ).requireStatus(0)
         assertEquals("ed", editorLauncher.invocations.single().first)
 
-        val noEditor = testCli("edit --target latex foo", executor = executor, environment = EmptyCliEnvironment)
+        val noEditorExecutor = RecordingExecutor()
+        val noEditor =
+            testCli(
+                "edit --target latex foo",
+                executor = noEditorExecutor,
+                environment = EmptyCliEnvironment,
+            )
         noEditor.requireStatus(2)
         assertContains(noEditor.stderr, "No editor")
+        assertTrue(noEditorExecutor.ensuredBackends.isEmpty())
+        assertTrue(noEditorExecutor.requests.isEmpty())
+
+        val duplicateEditorExecutor = RecordingExecutor()
+        val duplicateEditor =
+            testCli(
+                "edit --target latex --editor one --editor two foo",
+                executor = duplicateEditorExecutor,
+                environment = MapCliEnvironment(mapOf("EDITOR" to "ed")),
+            )
+        duplicateEditor.requireStatus(2)
+        assertTrue(duplicateEditorExecutor.ensuredBackends.isEmpty())
+        assertTrue(duplicateEditorExecutor.requests.isEmpty())
 
         val plainLauncher = RecordingEditorLauncher()
         testCli(

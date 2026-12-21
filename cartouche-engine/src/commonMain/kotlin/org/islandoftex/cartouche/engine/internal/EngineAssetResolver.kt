@@ -805,20 +805,7 @@ internal class EngineAssetResolver(
         }
         if (misses.size == 1) {
             val fileName = misses.single()
-            val arguments = listOf("--format=tex", fileName)
-            val resolved = resolveWithKpseWhichUncached(arguments, toolPath, workingDirectory)
-            if (resolved != null) {
-                probeLookup.store(
-                    key = engineProbeKey(listOf("kpsewhich", toolPath, workingDirectory) + arguments),
-                    value = resolved,
-                    files = listOf(toolPath, resolved),
-                )
-            }
-            kpseLookups.put(
-                KpseLookupKey(toolPath, workingDirectory, arguments),
-                ResolvedKpsePath(resolved),
-            )
-            result[fileName] = resolved
+            result[fileName] = resolveSingleBatchMiss(fileName, toolPath, workingDirectory)
             return result
         }
         val processResult =
@@ -831,11 +818,18 @@ internal class EngineAssetResolver(
                 ),
             )
         val answers =
-            processResult.standardOutput
-                .lines()
-                .map { line -> line.trimEnd('\r').trim() }
+            mapKpsewhichBatchAnswers(
+                requested = misses,
+                output = processResult.standardOutput,
+                exitCode = processResult.exitCode,
+            )
+        if (answers == null) {
+            misses.forEach { fileName ->
+                result[fileName] = resolveSingleBatchMiss(fileName, toolPath, workingDirectory)
+            }
+            return result
+        }
         misses.forEachIndexed { index, fileName ->
-            val arguments = listOf("--format=tex", fileName)
             val resolved =
                 answers
                     .getOrNull(index)
@@ -847,20 +841,41 @@ internal class EngineAssetResolver(
                             )
                         absolute.takeIf(fileSystem::isReadableFile)
                     }
-            if (resolved != null) {
-                probeLookup.store(
-                    key = engineProbeKey(listOf("kpsewhich", toolPath, workingDirectory) + arguments),
-                    value = resolved,
-                    files = listOf(toolPath, resolved),
-                )
-            }
-            kpseLookups.put(
-                KpseLookupKey(toolPath, workingDirectory, arguments),
-                ResolvedKpsePath(resolved),
-            )
+            recordBatchMiss(fileName, resolved, toolPath, workingDirectory)
             result[fileName] = resolved
         }
         return result
+    }
+
+    private fun resolveSingleBatchMiss(
+        fileName: String,
+        toolPath: String,
+        workingDirectory: String,
+    ): String? {
+        val arguments = listOf("--format=tex", fileName)
+        val resolved = resolveWithKpseWhichUncached(arguments, toolPath, workingDirectory)
+        recordBatchMiss(fileName, resolved, toolPath, workingDirectory)
+        return resolved
+    }
+
+    private fun recordBatchMiss(
+        fileName: String,
+        resolved: String?,
+        toolPath: String,
+        workingDirectory: String,
+    ) {
+        val arguments = listOf("--format=tex", fileName)
+        if (resolved != null) {
+            probeLookup.store(
+                key = engineProbeKey(listOf("kpsewhich", toolPath, workingDirectory) + arguments),
+                value = resolved,
+                files = listOf(toolPath, resolved),
+            )
+        }
+        kpseLookups.put(
+            KpseLookupKey(toolPath, workingDirectory, arguments),
+            ResolvedKpsePath(resolved),
+        )
     }
 
     private fun resolveWithKpseWhichUncached(

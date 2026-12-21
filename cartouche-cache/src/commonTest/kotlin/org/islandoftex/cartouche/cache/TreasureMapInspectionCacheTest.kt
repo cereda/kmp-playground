@@ -93,6 +93,28 @@ class TreasureMapInspectionCacheTest {
     }
 
     @Test
+    fun `TreasureMap cache separates sessions differing only by temporary directory`() {
+        val cache = cache()
+        val firstKey =
+            InspectionCacheKey(
+                "engine",
+                plainSession().copy(temporaryDirectory = "/tmp/first"),
+                Query.Meaning(sequence),
+            )
+        val secondKey =
+            InspectionCacheKey(
+                "engine",
+                plainSession().copy(temporaryDirectory = "/tmp/second"),
+                Query.Meaning(sequence),
+            )
+
+        cache.put(firstKey, result, "backend-1")
+
+        assertEquals(result, cache.get(firstKey, "backend-1"))
+        assertNull(cache.get(secondKey, "backend-1"))
+    }
+
+    @Test
     fun `TreasureMap cache round trips every query result`() {
         val files = SynchronizedFileSystem(FakeFileSystem())
         writeFile(files, "/tex/defs.tex", "body")

@@ -335,6 +335,50 @@ class TeXEngineBackendTest {
     }
 
     @Test
+    fun `plain format definitions precede later input and context redefinitions`() {
+        val fixture = fixture()
+        fixture.fileSystem.files["/tex/plain.tex"] = "\\def\\section{format-body}\n"
+        fixture.fileSystem.files["/tex/answers.tex"] = "\\def\\section{input-body}\n"
+        val inputSession =
+            InspectionSession(
+                target = TeXTarget.Plain(),
+                dependencies = listOf(InputDependency("answers.tex")),
+            )
+
+        val inputOrigin =
+            assertIs<QueryResult.Origin>(
+                fixture.backend.execute(
+                    inputSession,
+                    query("section", QueryKind.ORIGIN),
+                ),
+            )
+        val inputSource =
+            assertIs<QueryResult.Source>(
+                fixture.backend.execute(
+                    inputSession,
+                    query("section", QueryKind.SOURCE),
+                ),
+            )
+        assertEquals("/tex/plain.tex", inputOrigin.origin.path)
+        assertEquals("/tex/plain.tex", inputSource.excerpt.location?.file)
+        assertEquals("\\def\\section{format-body}", inputSource.excerpt.text)
+
+        val contextSession =
+            InspectionSession(
+                target = TeXTarget.Plain(),
+                contexts = listOf(InspectionContext.OtherCode("\\def\\section{caller-body}")),
+            )
+        val contextOrigin =
+            assertIs<QueryResult.Origin>(
+                fixture.backend.execute(
+                    contextSession,
+                    query("section", QueryKind.ORIGIN),
+                ),
+            )
+        assertEquals("/tex/plain.tex", contextOrigin.origin.path)
+    }
+
+    @Test
     fun `plain origin and source keep strict provenance and missing assets distinct`() {
         val fixture = fixture()
         fixture.fileSystem.files["/tex/plain.tex"] = "\\def\\known{body}\n"

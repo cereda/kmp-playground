@@ -330,6 +330,7 @@ private fun consumeSeparatedEvent(
 
 internal class SessionOptions(
     private val packageEvents: PreParsedPackageOptions,
+    componentOnly: Boolean = false,
 ) : OptionGroup(
         name = "Inspection options",
         help = "Configures the immutable inspection session.",
@@ -409,18 +410,21 @@ internal class SessionOptions(
         "--context",
         help = "Adds one ordered context as TYPE:VALUE.",
         metavar = "SPECIFICATION",
+        hidden = componentOnly,
     ).multiple()
 
     private val texOptionValues by option(
         "--tex-option",
         help = "Adds one exact TeX invocation argument.",
         metavar = "ARGUMENT",
+        hidden = componentOnly,
     ).multiple()
 
     private val temporaryDirectoryValues by option(
         "--temporary-directory",
         help = "Selects the temporary inspection directory.",
         metavar = "DIRECTORY",
+        hidden = componentOnly,
     ).multiple()
 
     fun toComponentSession(): InspectionSession {

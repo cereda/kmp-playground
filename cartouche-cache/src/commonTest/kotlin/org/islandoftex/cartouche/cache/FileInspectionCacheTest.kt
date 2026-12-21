@@ -53,6 +53,28 @@ class FileInspectionCacheTest {
     }
 
     @Test
+    fun `file cache separates sessions differing only by temporary directory`() {
+        val cache = cache()
+        val firstKey =
+            InspectionCacheKey(
+                "engine",
+                plainSession().copy(temporaryDirectory = "/tmp/first"),
+                Query.Meaning(sequence),
+            )
+        val secondKey =
+            InspectionCacheKey(
+                "engine",
+                plainSession().copy(temporaryDirectory = "/tmp/second"),
+                Query.Meaning(sequence),
+            )
+
+        cache.put(firstKey, result)
+
+        assertEquals(result, cache.get(firstKey))
+        assertNull(cache.get(secondKey))
+    }
+
+    @Test
     fun `file cache round trips complex answers`() {
         val cache = cache()
         allQueryResults().forEachIndexed { index, result ->

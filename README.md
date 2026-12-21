@@ -409,11 +409,11 @@ and by ConTeXt scopes for `PRODUCT`/`COMPONENT`; a target/kind mismatch is
 rejected before backend execution.
 
 For plain TeX targets, the first-party engine backend resolves origin and
-source from selected inputs, recorder/load-order files, caller context code in
-the generated inspection document, and preloaded plain-format sources
-(`plain.tex` plus an optional engine format source). Primitives and generated
-definitions without a locatable declaration return `NOT_FOUND`, and the
-transitional `texdef` backend reports plain origin/source as unsupported.
+source from preloaded plain-format sources (`plain.tex` plus an optional engine
+format source), selected inputs, recorder/load-order files, and caller context
+code in the generated inspection document. Primitives and generated definitions
+without a locatable declaration return `NOT_FOUND`, and the transitional
+`texdef` backend reports plain origin/source as unsupported.
 
 ### Control sequences
 
@@ -875,8 +875,7 @@ store used by the CLI:
 ```kotlin
 val cache =
     TreasureMapInspectionCache(
-        directory = Homeport.app("cartouche", namespace = "IoT").cache("v1")
-            ?: return,
+        directory = "/path/to/cartouche-cache",
     )
 val backend = CachedInspectionBackend(delegate, cache)
 ```
@@ -898,8 +897,7 @@ invocations through `EngineProbeCache`:
 
 ```kotlin
 val probeCache = TreasureMapProbeCache(
-    directory = Homeport.app("cartouche", namespace = "IoT").cache("v1")
-        ?: return,
+    directory = "/path/to/cartouche-cache",
 )
 val backend = TeXEngineBackend(RheaProcessRunner(), probeCache)
 ```
@@ -917,8 +915,7 @@ the database read-write once to create or verify it without writing entries,
 clearing, pruning, deleting, or self-healing; it returns `false` on locked,
 corrupt, or I/O failure. Persisted source-definition indexes are capped at
 256 KiB and malformed, out-of-range, or oversized values are rebuilt by
-scanning. There is no time-based expiry, and negative probe outcomes are never
-persisted.
+scanning. Negative probe outcomes are never persisted.
 
 The default `RheaProcessRunner` delegates process execution to
 [Rhea](https://gitlab.com/islandoftex/libraries/rhea). It preserves standard
@@ -1064,50 +1061,77 @@ cartouche repl
 cartouche completion bash
 ```
 
-The default backend is `texdef` and the default target/engine remains
-`plain`/`pdf`; pass `--backend engine` for the first-party TeX-engine backend.
-`--jobs N` bounds concurrent inspections (default `1`, with blocking process
-waits on the IO dispatcher); reports and diagnostics stay in request order.
-The persistent cache is enabled by default through a TreasureMap store rooted
-at `Homeport.app("cartouche", namespace = "IoT").cache("v1")`; there is no
-`--cache-directory` option and no time-based expiry. Entries are invalidated by
-file stamps plus backend and schema markers, lookups are read-only, writes use
-the single-writer claim with graceful uncached fallback, and corrupt caches
-self-heal on write. Within one invocation, the CLI reuses one backend instance,
-memoizes executable/asset probes and Kpathsea lookups, and reuses exact
-duplicate query results with in-flight deduplication while keeping distinct
-sessions and queries isolated. For the engine backend, the CLI prepares a cold
-probe cache and drains queued probe writes on background workers while engine
-and Kpathsea processes run, joining them before returning without changing
-commands, output, or exit codes. A separate
-`TreasureMapProbeCache` collection under the same root persists positive
-consolidated executable resolution-and-version probes, `kpsewhich` lookups,
-complete ConTeXt source-lookup batches, and parsed source-definition indexes
-with file stamps and relevant environment snapshots; negative facts are never
-stored, cached paths are revalidated before reuse, and cache failures degrade
-to uncached execution. `cache status`,
-`cache clear`, and `cache prune` inspect and maintain both collections under
-the shared root; their progress follows the same stderr-only presentation
-policies. `--color`, `--progress`, `--animation`, and
-`--unicode` accept `auto`, `always`, or `never`; progress and animation write
-only to `stderr`, and `auto` degrades cleanly in pipes and non-interactive
+### Defaults and targets
+
+| Setting | Default | Notes |
+|---|---|---|
+| Backend | `texdef` | Select `--backend engine` for the first-party TeX-engine backend. |
+| Target | `plain` | `--target latex` or `--target context` select other targets. |
+| Engine | `pdf` | `lua` and `xe` are available for plain TeX and LaTeX; ConTeXt requires `--engine luametatex`. |
+| Output | `text` | `--output json` emits versioned JSON payloads. |
+
+ConTeXt requires `--backend engine --target context --engine luametatex` and
+accepts `--module NAME`, `--environment-file FILE`, `--product FILE`, and
+`--component FILE`.
+
+### Concurrency and caching
+
+- `--jobs N` enables bounded parallel inspections (default `1`) on the IO
+  dispatcher; reports and diagnostics stay in request order.
+- Persistent caching is enabled by default in a dedicated cache directory.
+  Entries are invalidated by file stamps plus backend and schema markers;
+  lookups are read-only, writes use the single-writer claim with graceful
+  uncached fallback, and corrupt caches self-heal on write.
+- The cache holds two collections:
+
+| Collection | Contents |
+|---|---|
+| Inspection answers | Deterministic successful answers and deterministic `NOT_FOUND` failures |
+| Probes | Positive executable resolution and version probes, `kpsewhich` lookups, complete ConTeXt source-lookup batches, and parsed source-definition indexes |
+
+- Probe entries carry file stamps and relevant environment snapshots, revalidate
+  cached paths before reuse, and never store negative outcomes; cache failures
+  degrade to uncached execution.
+- `cache status`, `cache clear`, and `cache prune` inspect and maintain both
+  collections.
+- Within one invocation, the CLI reuses one backend instance, memoizes
+  executable/asset probes and Kpathsea lookups, and deduplicates exact duplicate
+  query results while keeping distinct sessions and queries isolated. For the
+  engine backend, cold probe-cache preparation and queued probe writes run in
+  the background and are joined before the command returns.
+
+### Presentation
+
+| Flag | Values | Default | Behavior |
+|---|---|---|---|
+| `--color` | `auto`, `always`, `never` | `auto` | Controls ANSI styling of interactive text; JSON is never styled. |
+| `--progress` | `auto`, `always`, `never` | `auto` | Writes progress only to `stderr`; automatic progress follows interactive text mode. |
+| `--animation` | `auto`, `always`, `never` | `auto` | Controls animated progress frames; non-animated progress is one static line on `stderr`. |
+| `--unicode` | `auto`, `always`, `never` | `auto` | Selects Unicode glyphs or ASCII fallbacks from terminal encoding capability. |
+
+`auto` policies degrade cleanly in pipes, redirected streams, and non-interactive
 output. Interactive terminal text uses rounded key/value and source panels,
 ruled definition tables, status glyphs, clickable paths, a braille spinner with
-ASCII fallback, and Unicode arrows where the terminal encoding supports them;
-non-interactive text and JSON retain their stable forms. `completion
-bash|zsh|fish` prints a shell completion script generated from the CLI
-declarations.
-`definitions` supports literal case-insensitive and explicit regular-expression
-name search. `components` reports declared, validated component selections
-without backend execution or path resolution. `repl` reads commands line by
-line from standard input and executes each through the existing command
-semantics. ConTeXt requires
-`--backend engine --target context --engine luametatex` and
-accepts `--module NAME`, `--environment-file FILE`, `--product FILE`, and
-`--component FILE`. `origin`, `source`, `edit`, and component metadata work
-for LaTeX and ConTeXt, with metadata kinds matched to the target; PGF
-commands remain LaTeX-only. Request documents, exit codes, output schemas, and
-every command and flag are specified in [`docs/cli.md`](docs/cli.md).
+ASCII fallback, and Unicode arrows; non-interactive text and JSON retain their
+stable forms.
+
+`completion bash|zsh|fish` prints a shell completion script generated from the
+CLI declarations.
+
+### Commands
+
+- `definitions` supports literal case-insensitive and explicit regular-expression
+  name search.
+- `components` reports declared, validated component selections without backend
+  execution or path resolution.
+- `repl` reads commands line by line from standard input and executes each
+  through the existing command semantics.
+- `origin`, `source`, and `edit` work for plain TeX, LaTeX, and ConTeXt, with
+  plain-TeX lookup requiring `--backend engine`; component metadata works for
+  LaTeX and ConTeXt, with metadata kinds matched to the target; PGF commands
+  remain LaTeX-only.
+- Request documents, exit codes, output schemas, and every command and flag are
+  specified in [`docs/cli.md`](docs/cli.md).
 
 ## Compile-tested examples
 

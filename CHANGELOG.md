@@ -7,6 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.1] - 2026-12-21
+
+### Fixed
+
+* Cached inspection results now apply the documented cache policy to composite results: only deterministic `NOT_FOUND` fact failures are cacheable, while compile, tool, missing-asset, and malformed-output fact failures are not cached.
+* `components --help` now exposes only component-selection options; `--context`, `--tex-option`, and `--temporary-directory` remain usage errors without being advertised.
+* Nested `repl` help inside a REPL line no longer advertises the `repl` command, while invoking `repl` inside a REPL remains a usage error.
+* Corrected the `Kpathsea` spelling in the CLI documentation.
+
+## [0.18.0] - 2026-12-21
+
+### Added
+
+* Top-level line-oriented `repl` command that reads strict UTF-8 lines from standard input and executes each line as a fresh invocation of the existing command tree, reusing existing output, diagnostics, and exit behavior. Blank lines are ignored, `exit` and `quit` stop the session, failures do not stop later lines, final exit codes use the existing batch precedence, and nested `repl` or `request -` lines are usage errors.
+* Platform REPL line input for JVM, POSIX, and Windows with shared strict UTF-8 line decoding and CRLF/LF handling, plus unit, JVM, and CLI smoke coverage for piped REPL input and malformed UTF-8 input.
+
+### Changed
+
+* CLI documentation and the README describe the `repl` command and were tightened to current-state behavior: removed references to absent historical options and Homeport implementation details, and restructured the README command-line section into concise tables and subsections. Public API and request-document schema remain unchanged.
+
+## [0.17.0] - 2026-12-21
+
+### Added
+
+* `definitions --search PATTERN` and `--search-mode literal|regex` for CLI catalog filtering. Literal matching is a case-insensitive substring match on canonical control-sequence names; regex matching uses Kotlin regular-expression syntax, is case-sensitive unless the pattern sets flags, and matches substrings unless anchored. Filtering preserves catalog ordering, omits files with no matches, and returns a successful empty catalog when nothing matches.
+* Top-level `components` command reporting declared, validated target and component selections in stable text, schema-v1 JSON mirroring the session selection shape, and interactive panels, with no backend execution or path resolution. Non-component session options are usage errors.
+
+### Changed
+
+* `Query.Inspect` on the first-party engine backend now reuses the meaning result when classifying a value and shares one origin/source discovery execution, reducing engine launches while preserving results, fallbacks, and failure semantics.
+* Documentation was overhauled into current-state living docs without release versions, release history, roadmaps, or internal release-process details. The README is API-first with Mermaid diagrams, upgrade/build/distribution sections were removed, en dashes and bold inline code were eliminated, and stale plain-TeX origin/source statements were corrected.
+* CLI smoke scripts verify the new `components` command help and output.
+
 ## [0.16.0] - 2026-12-21
 
 ### Added
@@ -237,7 +270,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 * Initial unified `InspectionSession` -> `Query` -> `QueryResult` API with target-scoped DSL, Plain TeX and LaTeX support, the transitional `texdef` backend, and the first-party TeX-engine backend.
 
-[Unreleased]: https://gitlab.com/islandoftex/libraries/cartouche/compare/v0.16.0...main
+[Unreleased]: https://gitlab.com/islandoftex/libraries/cartouche/compare/v0.18.1...main
+[0.18.1]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.18.1
+[0.18.0]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.18.0
+[0.17.0]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.17.0
 [0.16.0]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.16.0
 [0.15.1]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.15.1
 [0.15.0]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.15.0

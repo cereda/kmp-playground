@@ -3,14 +3,19 @@ package org.islandoftex.cartouche.cache
 
 import org.islandoftex.cartouche.ComponentKind
 import org.islandoftex.cartouche.ControlSequence
+import org.islandoftex.cartouche.DefinitionOrigin
+import org.islandoftex.cartouche.FactResult
+import org.islandoftex.cartouche.InspectionDiagnostic
 import org.islandoftex.cartouche.InspectionFailureKind
 import org.islandoftex.cartouche.Query
 import org.islandoftex.cartouche.QueryKind
 import org.islandoftex.cartouche.QueryResult
+import org.islandoftex.cartouche.SourceExcerpt
 import org.islandoftex.cartouche.TeXTarget
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -46,6 +51,23 @@ class InspectionCacheTest {
         assertEquals(
             InspectionCacheKey("engine", plainSession(), ignoredA).encodedBytes(),
             InspectionCacheKey("engine", plainSession(), ignoredB).encodedBytes(),
+        )
+    }
+
+    @Test
+    fun `cache keys include the temporary directory`() {
+        val query = Query.Meaning(ControlSequence("section"))
+        val withoutDirectory = InspectionCacheKey("engine", plainSession(), query)
+        val firstDirectory =
+            InspectionCacheKey("engine", plainSession().copy(temporaryDirectory = "/tmp/first"), query)
+        val secondDirectory =
+            InspectionCacheKey("engine", plainSession().copy(temporaryDirectory = "/tmp/second"), query)
+
+        assertTrue(withoutDirectory.encodedBytes() != firstDirectory.encodedBytes())
+        assertTrue(firstDirectory.encodedBytes() != secondDirectory.encodedBytes())
+        assertEquals(
+            firstDirectory.encodedBytes(),
+            InspectionCacheKey("engine", plainSession().copy(temporaryDirectory = "/tmp/first"), query).encodedBytes(),
         )
     }
 
@@ -257,6 +279,76 @@ class InspectionCacheTest {
         cachedTool.execute(plainSession(), query)
         cachedTool.execute(plainSession(), query)
         assertEquals(2, toolFailure.executions)
+    }
+
+    @Test
+    fun `cached backend caches deterministic composite failures but not environment failures`() {
+        val cache = InMemoryInspectionCache()
+        val sequence = ControlSequence("section")
+        val inspect = Query.Inspect(sequence)
+        val notFound = InspectionDiagnostic(InspectionFailureKind.NOT_FOUND, "absent", null)
+        val compile = InspectionDiagnostic(InspectionFailureKind.COMPILE_ERROR, "failed", 1)
+        val deterministic =
+            RecordingBackend(
+                result = { _, query ->
+                    QueryResult.Inspect(
+                        query = query as Query.Inspect,
+                        meaning = FactResult.Success("meaning"),
+                        value = FactResult.Failure(notFound),
+                        origin = FactResult.Success(DefinitionOrigin("defs.tex", "/tex/defs.tex")),
+                        source = FactResult.Success(SourceExcerpt("src")),
+                    )
+                },
+            )
+        val cachedDeterministic = CachedInspectionBackend(deterministic, cache)
+        cachedDeterministic.execute(plainSession(), inspect)
+        cachedDeterministic.execute(plainSession(), inspect)
+        assertEquals(1, deterministic.executions)
+
+        val transient =
+            RecordingBackend(
+                result = { _, query ->
+                    QueryResult.Inspect(
+                        query = query as Query.Inspect,
+                        meaning = FactResult.Failure(compile),
+                        value = FactResult.Failure(compile),
+                        origin = FactResult.Failure(compile),
+                        source = FactResult.Failure(compile),
+                    )
+                },
+            )
+        val cachedTransient = CachedInspectionBackend(transient, InMemoryInspectionCache())
+        cachedTransient.execute(plainSession(), inspect)
+        cachedTransient.execute(plainSession(), inspect)
+        assertEquals(2, transient.executions)
+    }
+
+    @Test
+    fun `cache policy checks environment endpoint and PGF facts`() {
+        val notFound = InspectionDiagnostic(InspectionFailureKind.NOT_FOUND, "absent", null)
+        val missing = InspectionDiagnostic(InspectionFailureKind.MISSING_ASSET, "missing", null)
+        val endpoint =
+            QueryResult.EnvironmentEndpoint(
+                ControlSequence("quote"),
+                FactResult.Success("meaning"),
+                FactResult.Failure(notFound),
+                FactResult.Success(SourceExcerpt("src")),
+            )
+        val environmentQuery = Query.EnvironmentEndpoints("quote")
+        assertTrue(shouldCache(QueryResult.EnvironmentEndpoints(environmentQuery, endpoint, endpoint)))
+        val failingEndpoint = endpoint.copy(origin = FactResult.Failure(missing))
+        assertFalse(shouldCache(QueryResult.EnvironmentEndpoints(environmentQuery, endpoint, failingEndpoint)))
+
+        val pgf =
+            QueryResult.PGFKey(
+                Query.PGFKey("/key"),
+                ControlSequence("handler"),
+                FactResult.Success("meaning"),
+                FactResult.Failure(notFound),
+                FactResult.Success(SourceExcerpt("src")),
+            )
+        assertTrue(shouldCache(pgf))
+        assertFalse(shouldCache(pgf.copy(origin = FactResult.Failure(missing))))
     }
 
     @Test

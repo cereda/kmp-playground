@@ -119,11 +119,18 @@ class ExecutionTest {
     }
 
     @Test
-    fun `ConTeXt on the transitional backend maps to a usage failure`() {
+    fun `ConTeXt on the transitional backend maps to a usage failure without probing`() {
+        var processCalls = 0
         val executor =
-            FacadeInspectionExecutor {
-                ProcessRunner { ProcessResult(0, "", "") }
-            }
+            FacadeInspectionExecutor(
+                runnerFactory = {
+                    ProcessRunner {
+                        processCalls++
+                        ProcessResult(0, "", "")
+                    }
+                },
+                cacheDirectory = "/tmp/cartouche-cache",
+            )
         val request =
             InspectionRequest(
                 BackendChoice.TEXDEF,
@@ -137,6 +144,7 @@ class ExecutionTest {
             }
 
         assertEquals(ExitCode.USAGE, failure.exitCode)
+        assertEquals(0, processCalls)
     }
 
     @Test

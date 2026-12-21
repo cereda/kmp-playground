@@ -7,6 +7,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import org.islandoftex.cartouche.FactResult
 import org.islandoftex.cartouche.InspectionFailureKind
 import org.islandoftex.cartouche.InspectionSession
 import org.islandoftex.cartouche.Query
@@ -21,8 +22,40 @@ internal data class InvocationQueryKey(
 
 /** Mirrors the persistent cache policy for deterministic answers. */
 internal fun memoizableQueryResult(result: QueryResult): Boolean =
-    result !is QueryResult.Failure ||
-        result.diagnostic.kind == InspectionFailureKind.NOT_FOUND
+    when (result) {
+        is QueryResult.Failure -> {
+            result.diagnostic.kind == InspectionFailureKind.NOT_FOUND
+        }
+
+        is QueryResult.Inspect -> {
+            memoizableFacts(result.meaning, result.value, result.origin, result.source)
+        }
+
+        is QueryResult.EnvironmentEndpoints -> {
+            memoizableFacts(
+                result.begin.meaning,
+                result.begin.origin,
+                result.begin.source,
+                result.end.meaning,
+                result.end.origin,
+                result.end.source,
+            )
+        }
+
+        is QueryResult.PGFKey -> {
+            memoizableFacts(result.meaning, result.origin, result.source)
+        }
+
+        else -> {
+            true
+        }
+    }
+
+private fun memoizableFacts(vararg facts: FactResult<*>): Boolean =
+    facts.all { fact ->
+        fact !is FactResult.Failure ||
+            fact.diagnostic.kind == InspectionFailureKind.NOT_FOUND
+    }
 
 /**
  * In-memory, exact-key query memoization scoped to one CLI invocation.
@@ -51,7 +84,7 @@ internal class InvocationQueryMemo(
     /** Returns a cached answer or runs [loader], sharing an in-flight execution. */
     suspend fun execute(
         key: InvocationQueryKey,
-        loader: () -> QueryResult,
+        loader: suspend () -> QueryResult,
     ): QueryResult =
         when (val lookup = lookup(key, loader)) {
             is Lookup.Completed -> {
@@ -65,7 +98,7 @@ internal class InvocationQueryMemo(
 
     private suspend fun lookup(
         key: InvocationQueryKey,
-        loader: () -> QueryResult,
+        loader: suspend () -> QueryResult,
     ): Lookup =
         mutex.withLock {
             completed[key]?.let { result -> Lookup.Completed(result) }

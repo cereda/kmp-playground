@@ -6,6 +6,60 @@ import org.islandoftex.cartouche.engine.EngineProbeCache
 /** The encoding marker for persistent engine probe keys. */
 internal const val ENGINE_PROBE_KEY_FORMAT: String = "cartouche-engine-probe/1"
 
+/** Splits `kpsewhich` output into printed lines without inventing a trailing line. */
+internal fun kpsewhichOutputLines(output: String): List<String> {
+    if (output.isEmpty()) {
+        return emptyList()
+    }
+    val lines = output.split('\n').map { line -> line.trimEnd('\r').trim() }
+    return if (output.endsWith('\n') && lines.isNotEmpty() && lines.last().isEmpty()) {
+        lines.dropLast(1)
+    } else {
+        lines
+    }
+}
+
+/**
+ * Maps batched `kpsewhich` output to requested names, or returns null when
+ * the legacy or new output shape cannot be aligned unambiguously.
+ */
+internal fun mapKpsewhichBatchAnswers(
+    requested: List<String>,
+    output: String,
+    exitCode: Int,
+): List<String?>? {
+    val lines = kpsewhichOutputLines(output)
+    return when {
+        exitCode == 0 -> {
+            lines.takeIf { values -> values.size == requested.size && values.none { it.isEmpty() } }
+        }
+
+        lines.any { line -> line.isEmpty() } -> {
+            lines
+                .takeIf { values -> values.size <= requested.size }
+                ?.plus(List(requested.size - lines.size) { null })
+        }
+
+        lines.size == requested.lastIndex &&
+            lines.indices.all { index -> kpsewhichAnswerMatches(requested[index], lines[index]) } -> {
+            lines + null
+        }
+
+        else -> {
+            null
+        }
+    }
+}
+
+private fun kpsewhichAnswerMatches(
+    requested: String,
+    answer: String,
+): Boolean {
+    val requestedName = requested.substringAfterLast('/').substringAfterLast('\\')
+    val answerName = answer.substringAfterLast('/').substringAfterLast('\\')
+    return requestedName == answerName
+}
+
 /** Encodes unambiguous, length-prefixed probe key fields. */
 internal fun engineProbeKey(vararg fields: String): String = engineProbeKey(fields.asList())
 

@@ -206,6 +206,39 @@ class InspectionSessionTest {
     }
 
     @Test
+    fun `component metadata diagnostics name the required target`() {
+        val plainFailure =
+            assertFailsWith<InvalidRequestException> {
+                InspectionSession(TeXTarget.Plain())
+                    .validate(Query.ComponentMetadata("article", ComponentKind.CLASS))
+            }
+        assertEquals(
+            "The component metadata query for 'CLASS' requires a LaTeX target.",
+            plainFailure.message,
+        )
+
+        val contextFailure =
+            assertFailsWith<InvalidRequestException> {
+                InspectionSession(TeXTarget.Context())
+                    .validate(Query.ComponentMetadata("amsmath", ComponentKind.PACKAGE))
+            }
+        assertEquals(
+            "The component metadata query for 'PACKAGE' requires a LaTeX target.",
+            contextFailure.message,
+        )
+
+        val latexFailure =
+            assertFailsWith<InvalidRequestException> {
+                InspectionSession(TeXTarget.LaTeX())
+                    .validate(Query.ComponentMetadata("myproduct", ComponentKind.PRODUCT))
+            }
+        assertEquals(
+            "The component metadata query for 'PRODUCT' requires a ConTeXt target.",
+            latexFailure.message,
+        )
+    }
+
+    @Test
     fun `plain and LaTeX sessions reject ConTeXt dependencies`() {
         listOf(TeXTarget.Plain(), TeXTarget.LaTeX()).forEach { target ->
             listOf<TeXDependency<*>>(

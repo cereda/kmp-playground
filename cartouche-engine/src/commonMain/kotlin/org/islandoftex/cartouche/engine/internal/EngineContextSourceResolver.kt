@@ -115,9 +115,14 @@ internal class EngineContextSourceResolver(
                 ),
             )
         val answers =
-            result.standardOutput
-                .split('\n')
-                .map { line -> line.trimEnd('\r').trim() }
+            mapKpsewhichBatchAnswers(
+                requested = lookups.map { (_, path) -> path },
+                output = result.standardOutput,
+                exitCode = result.exitCode,
+            )
+        if (answers == null) {
+            return resolveLookupsIndividually(lookups, workingDirectory, toolPath)
+        }
         val resolved =
             lookups.mapIndexedNotNull { index, (position, _) ->
                 val answer =
@@ -146,6 +151,42 @@ internal class EngineContextSourceResolver(
         }
         return resolved
     }
+
+    private fun resolveLookupsIndividually(
+        lookups: List<Pair<Int, String>>,
+        workingDirectory: String,
+        toolPath: String,
+    ): List<Pair<Int, String>> =
+        lookups.mapNotNull { (position, path) ->
+            val result =
+                runner.run(
+                    ProcessCommand(
+                        arguments = listOf("--format=tex", "--", path),
+                        executable = toolPath,
+                        workingDirectory = workingDirectory,
+                        timeout = configuration.timeout,
+                    ),
+                )
+            if (result.exitCode != 0) {
+                return@mapNotNull null
+            }
+            val answer =
+                kpsewhichOutputLines(result.standardOutput)
+                    .firstOrNull { line -> line.isNotEmpty() }
+                    ?: return@mapNotNull null
+            val absolute =
+                if (isAbsolute(answer)) {
+                    answer
+                } else {
+                    joinEnginePath(workingDirectory, answer)
+                }
+            val normalized = fileSystem.absolutePath(absolute)
+            if (fileSystem.isReadableFile(normalized)) {
+                position to normalized
+            } else {
+                null
+            }
+        }
 
     private fun cachedLookups(
         lookups: List<Pair<Int, String>>,

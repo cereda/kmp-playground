@@ -7,7 +7,9 @@ import org.islandoftex.cartouche.BackendCapabilities
 import org.islandoftex.cartouche.ComponentDependency
 import org.islandoftex.cartouche.ControlSequence
 import org.islandoftex.cartouche.EnvironmentFileDependency
+import org.islandoftex.cartouche.FactResult
 import org.islandoftex.cartouche.InputDependency
+import org.islandoftex.cartouche.InspectionFailureKind
 import org.islandoftex.cartouche.InspectionSession
 import org.islandoftex.cartouche.ModuleDependency
 import org.islandoftex.cartouche.PackageDependency
@@ -169,12 +171,32 @@ public class CachedInspectionBackend(
 internal fun shouldCache(result: QueryResult): Boolean =
     when (result) {
         is QueryResult.Failure -> {
-            result.diagnostic.kind == org.islandoftex.cartouche.InspectionFailureKind.NOT_FOUND
+            result.diagnostic.kind == InspectionFailureKind.NOT_FOUND
+        }
+
+        is QueryResult.Inspect -> {
+            shouldCacheFacts(result.meaning, result.value, result.origin, result.source)
+        }
+
+        is QueryResult.EnvironmentEndpoints -> {
+            shouldCacheEndpoint(result.begin) && shouldCacheEndpoint(result.end)
+        }
+
+        is QueryResult.PGFKey -> {
+            shouldCacheFacts(result.meaning, result.origin, result.source)
         }
 
         else -> {
             true
         }
+    }
+
+private fun shouldCacheEndpoint(endpoint: QueryResult.EnvironmentEndpoint): Boolean =
+    shouldCacheFacts(endpoint.meaning, endpoint.origin, endpoint.source)
+
+private fun shouldCacheFacts(vararg facts: FactResult<*>): Boolean =
+    facts.all { fact ->
+        fact !is FactResult.Failure || fact.diagnostic.kind == InspectionFailureKind.NOT_FOUND
     }
 
 internal fun InspectionCacheKey.names(): Set<String> =
@@ -272,6 +294,7 @@ internal fun InspectionCacheKey.encodedBytes(): ByteString {
         buffer.writeContext(context)
     }
     buffer.writeStrings(session.texOptions)
+    buffer.writeNullableText(session.temporaryDirectory)
     buffer.writeQuery(query)
     return buffer.readByteString()
 }
@@ -399,7 +422,7 @@ private fun mix(
     value: ULong,
 ): ULong = (hash xor value) * FNV_PRIME
 
-internal const val KEY_SCHEMA: String = "cartouche-cache-key/2"
+internal const val KEY_SCHEMA: String = "cartouche-cache-key/3"
 private const val FNV_OFFSET: ULong = 0xcbf29ce484222325uL
 private const val FNV_PRIME: ULong = 0x100000001b3uL
 private const val BYTE_MASK: ULong = 0xFFuL

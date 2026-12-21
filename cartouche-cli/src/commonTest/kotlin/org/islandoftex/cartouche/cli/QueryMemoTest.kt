@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: BSD-3-Clause
 package org.islandoftex.cartouche.cli
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -8,6 +12,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.supervisorScope
 import org.islandoftex.cartouche.ControlSequence
+import org.islandoftex.cartouche.FactResult
 import org.islandoftex.cartouche.InspectionDiagnostic
 import org.islandoftex.cartouche.InspectionFailureKind
 import org.islandoftex.cartouche.InspectionSession
@@ -169,6 +174,129 @@ class QueryMemoTest {
                 )
             assertFalse(memoizableQueryResult(missingAsset))
             assertTrue(memoizableQueryResult(QueryResult.Value(Query.Value(ControlSequence("x")), "1")))
+        }
+
+    @Test
+    fun `memoizable composite results require deterministic or not found facts`() {
+        val sequence = ControlSequence("section")
+        val success = FactResult.Success("value")
+        val unsupported = FactResult.Unsupported("unsupported")
+        val notFound =
+            FactResult.Failure(
+                InspectionDiagnostic(InspectionFailureKind.NOT_FOUND, "absent", null),
+            )
+        val toolError =
+            FactResult.Failure(
+                InspectionDiagnostic(InspectionFailureKind.TOOL_ERROR, "broken", null),
+            )
+
+        val inspect = QueryResult.Inspect(Query.Inspect(sequence), success, success, unsupported, notFound)
+        assertTrue(memoizableQueryResult(inspect))
+        assertFalse(
+            memoizableQueryResult(
+                inspect.copy(origin = toolError),
+            ),
+        )
+
+        val endpoint =
+            QueryResult.EnvironmentEndpoint(
+                controlSequence = sequence,
+                meaning = success,
+                origin = unsupported,
+                source = notFound,
+            )
+        val environment = QueryResult.EnvironmentEndpoints(Query.EnvironmentEndpoints("quote"), endpoint, endpoint)
+        assertTrue(memoizableQueryResult(environment))
+        assertFalse(
+            memoizableQueryResult(
+                environment.copy(
+                    end = endpoint.copy(meaning = toolError),
+                ),
+            ),
+        )
+
+        val pgf = QueryResult.PGFKey(Query.PGFKey("/key"), sequence, success, unsupported, notFound)
+        assertTrue(memoizableQueryResult(pgf))
+        assertFalse(
+            memoizableQueryResult(
+                pgf.copy(source = toolError),
+            ),
+        )
+    }
+
+    @Test
+    fun `memo re-runs composite results with non-not-found fact failures`() =
+        runBlocking {
+            val memo = InvocationQueryMemo(this)
+            val query = Query.Inspect(ControlSequence("section"))
+            val compositeKey = InvocationQueryKey(BackendChoice.TEXDEF, session, query)
+            val toolError =
+                FactResult.Failure(
+                    InspectionDiagnostic(InspectionFailureKind.TOOL_ERROR, "broken", null),
+                )
+            val failed =
+                QueryResult
+                    .Inspect(
+                        query,
+                        FactResult.Success("meaning"),
+                        FactResult.Success("value"),
+                        FactResult.Unsupported("no origin"),
+                        FactResult.Unsupported("no source"),
+                    ).copy(value = toolError)
+            val recovered =
+                QueryResult.Inspect(
+                    query,
+                    FactResult.Success("meaning"),
+                    FactResult.Success("value"),
+                    FactResult.Unsupported("no origin"),
+                    FactResult.Unsupported("no source"),
+                )
+            var calls = 0
+
+            val first =
+                memo.execute(compositeKey) {
+                    calls++
+                    failed
+                }
+            assertEquals(failed, first)
+            val second =
+                memo.execute(compositeKey) {
+                    calls++
+                    recovered
+                }
+            assertEquals(recovered, second)
+            assertEquals(2, calls)
+        }
+
+    @Test
+    fun `cancelling the memo scope cancels in-flight work`() =
+        runBlocking {
+            val job = Job()
+            val scope = CoroutineScope(coroutineContext + job)
+            val memo = InvocationQueryMemo(scope)
+            val started = CompletableDeferred<Unit>()
+            var cancelled = false
+            val work =
+                scope.async {
+                    runCatching {
+                        memo.execute(key) {
+                            started.complete(Unit)
+                            try {
+                                delay(Long.MAX_VALUE)
+                                error("unreachable")
+                            } catch (failure: CancellationException) {
+                                cancelled = true
+                                throw failure
+                            }
+                        }
+                    }
+                }
+
+            started.await()
+            job.cancel()
+            work.join()
+
+            assertTrue(cancelled)
         }
 
     @Test

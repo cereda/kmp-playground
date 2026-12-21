@@ -4,6 +4,7 @@ package org.islandoftex.cartouche.cli
 import org.islandoftex.cartouche.InspectionSession
 import org.islandoftex.cartouche.Query
 import org.islandoftex.cartouche.QueryReport
+import org.islandoftex.cartouche.TeXTarget
 
 internal enum class BackendChoice(
     val cliName: String,
@@ -119,6 +120,16 @@ internal data class ExecutedPlan(
     val request: InspectionRequest,
     val report: QueryReport,
 )
+
+internal fun validateBackendTargetCompatibility(request: InspectionRequest) {
+    if (request.backend == BackendChoice.TEXDEF && request.session.target is TeXTarget.Context) {
+        throw CliFailureException(
+            ExitCode.USAGE,
+            "The transitional texdef backend does not support ConTeXt targets. " +
+                "Use the first-party engine backend for ConTeXt.",
+        )
+    }
+}
 
 internal interface InspectionExecutor {
     fun ensureAvailable(backend: BackendChoice)
