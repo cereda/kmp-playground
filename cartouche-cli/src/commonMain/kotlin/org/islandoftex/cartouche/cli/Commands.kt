@@ -26,7 +26,7 @@ import org.islandoftex.cartouche.TeXTarget
 
 @Suppress("LongParameterList")
 internal class CartoucheCli(
-    private val executor: InspectionExecutor = FacadeInspectionExecutor(),
+    private val executor: InspectionExecutor = LazyInspectionExecutor { FacadeInspectionExecutor() },
     private val requestLoader: RequestLoader =
         RequestLoader {
             throw CliFailureException(ExitCode.MISSING_ASSET, "Request documents are unavailable.")
@@ -36,9 +36,18 @@ internal class CartoucheCli(
     version: String = "development",
     internal val preParsed: PreParsedPackageOptions = PreParsedPackageOptions(),
     internal val presentation: CliPresentation = PlainCliPresentation,
-    internal val cacheDirectory: String? = null,
-    internal val cacheOperations: CacheOperations = DefaultCacheOperations(cacheDirectory),
+    cacheDirectory: String? = null,
+    cacheDirectoryProvider: (() -> String?)? = null,
+    cacheOperations: CacheOperations? = null,
 ) : CliktCommand("cartouche") {
+    private val explicitCacheDirectory: String? = cacheDirectory
+    private val cacheOperationsOverride: CacheOperations? = cacheOperations
+    internal val cacheDirectory: String? by lazy(LazyThreadSafetyMode.NONE) {
+        cacheDirectoryProvider?.invoke() ?: explicitCacheDirectory
+    }
+    internal val cacheOperations: CacheOperations by lazy(LazyThreadSafetyMode.NONE) {
+        cacheOperationsOverride ?: DefaultCacheOperations(cacheDirectory)
+    }
     internal val cliVersion: String = version
     internal val globalOptions by CliGlobalOptions()
 

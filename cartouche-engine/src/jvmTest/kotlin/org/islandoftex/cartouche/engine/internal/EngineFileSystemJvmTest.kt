@@ -168,6 +168,31 @@ class EngineFileSystemJvmTest {
     }
 
     @Test
+    fun `large utf8 text and overwrite truncation round-trip`() {
+        val fileSystem = defaultEngineFileSystem()
+        val directory = Files.createTempDirectory("cartouche-engine-test")
+        val file = directory.resolve("large.txt")
+        val content =
+            buildString {
+                repeat(2_000) { index ->
+                    append("\\newcommand{\\entry$index}{value αβγ ✓}\n")
+                }
+            }
+
+        try {
+            assertTrue(fileSystem.writeText(file.toString(), content))
+            assertEquals(content, fileSystem.readText(file.toString()))
+            assertTrue(fileSystem.writeText(file.toString(), "short"))
+            assertEquals("short", fileSystem.readText(file.toString()))
+            assertTrue(fileSystem.writeText(file.toString(), ""))
+            assertEquals("", fileSystem.readText(file.toString()))
+        } finally {
+            Files.deleteIfExists(file)
+            Files.deleteIfExists(directory)
+        }
+    }
+
+    @Test
     fun `invalid host file operations fail cleanly`() {
         val fileSystem = defaultEngineFileSystem()
         val directory = Files.createTempDirectory("cartouche-engine-test")

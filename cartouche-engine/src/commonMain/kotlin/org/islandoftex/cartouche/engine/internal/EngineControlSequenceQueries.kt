@@ -15,12 +15,14 @@ import org.islandoftex.cartouche.QueryResult
 import org.islandoftex.cartouche.SourceExcerpt
 import org.islandoftex.cartouche.SourceLocation
 import org.islandoftex.cartouche.TeXTarget
+import org.islandoftex.cartouche.engine.EngineProbeCache
 import org.islandoftex.cartouche.engine.controlSequence
 
 /** Executes queries that address one TeX control sequence. */
 internal class EngineControlSequenceQueries(
     private val runner: EngineInspectionRunner,
     private val fileSystem: EngineFileSystem,
+    private val probeCache: EngineProbeCache? = null,
 ) {
     /** Executes one meaning, value, origin, source, or inspection query. */
     fun execute(
@@ -611,7 +613,7 @@ internal class EngineControlSequenceQueries(
     }
 
     private fun sourceLocator(resolution: EngineAssetResolution): EngineSourceLocator =
-        EngineSourceLocator(fileSystem, resolution.workingDirectory)
+        EngineSourceLocator(fileSystem, resolution.workingDirectory, probeCache)
 
     private fun undefinedFailure(query: Query<*>): QueryResult.Failure =
         runner.failure(

@@ -38,6 +38,16 @@ class EngineProbeSupportTest {
     }
 
     @Test
+    fun `bounded encoding rejects oversized lists`() {
+        val values = listOf("alpha", "beta", "gamma")
+        val encoded = encodeEngineProbeValues(values)
+
+        assertEquals(encoded, encodeEngineProbeValues(values, encoded.length))
+        assertNull(encodeEngineProbeValues(values, encoded.length - 1))
+        assertNull(encodeEngineProbeValues(values, 0))
+    }
+
+    @Test
     fun `malformed encoded values are rejected without throwing`() {
         listOf(
             "",
@@ -213,7 +223,8 @@ class EngineProbeSupportTest {
                 .drop(beforeToolRevalidation)
                 .any { command ->
                     command.executable == "/bin/kpsewhich" &&
-                        command.arguments == listOf("--format=tex", "amsmath.sty")
+                        command.arguments.firstOrNull() == "--format=tex" &&
+                        "amsmath.sty" in command.arguments
                 },
         )
 
@@ -288,7 +299,178 @@ class EngineProbeSupportTest {
         assertNull(failingResolver.engineVersion(TeXEngine.PDF))
         assertTrue(
             failingCache.stores.none { store ->
-                store.key == engineProbeKey("version", "/bin/pdftex", "/work")
+                store.key == engineProbeKey("executable-version", "pdftex", "/work", "/work")
+            },
+        )
+    }
+
+    @Test
+    @Suppress("LongMethod")
+    fun `executable path and version share one validated probe per executable`() {
+        val fileSystem = FakeEngineFileSystem()
+        val runner = FakeEngineRunner(fileSystem)
+        val cache = FakeEngineProbeCache()
+        val resolver =
+            EngineAssetResolver(
+                runner,
+                TeXEngineConfiguration(),
+                fileSystem,
+                probeCache = cache,
+            )
+        val session =
+            InspectionSession(
+                target = TeXTarget.LaTeX(),
+                documentClass = DocumentClass("article"),
+            )
+        val query = Query.Meaning(ControlSequence("section"))
+
+        assertTrue(resolver.resolve(session, query).isComplete)
+
+        val pdfTeXKey = engineProbeKey("executable-version", "pdftex", "/work", "/work")
+        val kpseWhichKey = engineProbeKey("executable-version", "kpsewhich", "/work", "/work")
+        assertEquals(
+            mapOf(
+                pdfTeXKey to
+                    encodeEngineProbeValues(
+                        listOf("/bin/pdftex", "version of /bin/pdftex"),
+                    ),
+                kpseWhichKey to
+                    encodeEngineProbeValues(
+                        listOf("/bin/kpsewhich", "version of /bin/kpsewhich"),
+                    ),
+            ),
+            cache.stores
+                .filter { store -> store.key == pdfTeXKey || store.key == kpseWhichKey }
+                .associate { store -> store.key to store.value },
+        )
+        assertEquals(
+            2,
+            cache.stores.count { store -> store.key == pdfTeXKey || store.key == kpseWhichKey },
+        )
+
+        cache.stores.clear()
+        val warmRunner = FakeEngineRunner(fileSystem)
+        val warm =
+            EngineAssetResolver(
+                warmRunner,
+                TeXEngineConfiguration(),
+                fileSystem,
+                probeCache = cache,
+            )
+        assertTrue(warm.resolve(session, Query.Meaning(ControlSequence("chapter"))).isComplete)
+        assertTrue(cache.stores.isEmpty())
+        assertTrue(warmRunner.commands.none { command -> command.arguments == listOf("--version") })
+
+        listOf(
+            encodeEngineProbeValues(listOf("/bin/pdftex", "")),
+            encodeEngineProbeValues(listOf("", "version of /bin/pdftex")),
+            "0",
+        ).forEach { malformed ->
+            cache.facts[pdfTeXKey] =
+                RecordedProbeFact(
+                    value = malformed,
+                    files = listOf("/bin/pdftex"),
+                    environment = emptyMap(),
+                )
+            val repairedRunner = FakeEngineRunner(fileSystem)
+            val repaired =
+                EngineAssetResolver(
+                    repairedRunner,
+                    TeXEngineConfiguration(),
+                    fileSystem,
+                    probeCache = cache,
+                )
+            assertTrue(repaired.resolve(session, query).isComplete)
+            assertEquals(
+                1,
+                repairedRunner.commands.count { command ->
+                    command.executable == "/bin/pdftex" &&
+                        command.arguments == listOf("--version")
+                },
+            )
+            assertEquals(
+                encodeEngineProbeValues(listOf("/bin/pdftex", "version of /bin/pdftex")),
+                cache.facts[pdfTeXKey]?.value,
+            )
+        }
+    }
+
+    @Test
+    fun `batched kpsewhich results are cached individually and reused`() {
+        val fileSystem = FakeEngineFileSystem()
+        val runner = FakeEngineRunner(fileSystem)
+        val cache = FakeEngineProbeCache()
+        val session =
+            InspectionSession(
+                target = TeXTarget.LaTeX(),
+                documentClass = DocumentClass("article"),
+                dependencies = listOf(PackageDependency("amsmath")),
+            )
+        val query = Query.Meaning(ControlSequence("section"))
+
+        val first =
+            EngineAssetResolver(
+                runner,
+                TeXEngineConfiguration(),
+                fileSystem,
+                probeCache = cache,
+            )
+        assertTrue(first.resolve(session, query).isComplete)
+        listOf("article.cls", "amsmath.sty").forEach { fileName ->
+            val key =
+                engineProbeKey(
+                    "kpsewhich",
+                    "/bin/kpsewhich",
+                    "/work",
+                    "--format=tex",
+                    fileName,
+                )
+            assertTrue(cache.facts.containsKey(key), fileName)
+        }
+
+        cache.loads.clear()
+        val warmRunner = FakeEngineRunner(fileSystem)
+        val warm =
+            EngineAssetResolver(
+                warmRunner,
+                TeXEngineConfiguration(),
+                fileSystem,
+                probeCache = cache,
+            )
+        assertTrue(warm.resolve(session, query).isComplete)
+        assertTrue(warmRunner.commands.isEmpty())
+    }
+
+    @Test
+    fun `resolver context source lookups reuse the resolved kpsewhich tool probe`() {
+        val fileSystem = FakeEngineFileSystem()
+        fileSystem.files["/tex/system.tex"] = "system"
+        val runner = FakeEngineRunner(fileSystem)
+        runner.kpsePaths["system.tex"] = "/tex/system.tex"
+        val cache = FakeEngineProbeCache()
+        val resolver =
+            EngineAssetResolver(
+                runner,
+                TeXEngineConfiguration(),
+                fileSystem,
+                probeCache = cache,
+            )
+        val session = InspectionSession(target = TeXTarget.Context())
+
+        assertTrue(resolver.resolve(session, Query.Origin(ControlSequence("section"))).isComplete)
+        val commandsBefore = runner.commands.size
+        assertEquals(
+            listOf("/tex/system.tex"),
+            resolver.resolveContextSourcePaths(listOf("system.tex"), "/work"),
+        )
+        assertFalse(
+            cache.stores.any { store ->
+                store.key == engineProbeKey("executable", "kpsewhich", "/work")
+            },
+        )
+        assertFalse(
+            runner.commands.drop(commandsBefore).any { command ->
+                command.arguments == listOf("--version")
             },
         )
     }

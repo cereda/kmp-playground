@@ -78,6 +78,17 @@ class EngineMemoTest {
         assertTrue(memo.getOrCompute("present") { Wrapped("ok") }.value == "ok")
     }
 
+    @Test
+    fun `values can be read and published directly`() {
+        val memo = EngineMemo<String, Int>()
+
+        assertEquals(null, memo.get("key"))
+        memo.put("key", 1)
+        assertEquals(1, memo.get("key"))
+        memo.put("key", 2)
+        assertEquals(2, memo.get("key"))
+    }
+
     private data class Wrapped(
         val value: String?,
     )

@@ -13,11 +13,13 @@ import com.github.ajalt.clikt.core.parse
 public fun main(args: Array<String>) {
     val runtime = preparePlatformCliRuntime()
     val presentation =
-        MordantCliPresentation(
-            environment = runtime.environment,
-            outputEncoding = runtime.outputEncoding,
-            streamsAdapted = runtime.streamsAdapted,
-        )
+        LazyCliPresentation {
+            MordantCliPresentation(
+                environment = runtime.environment,
+                outputEncoding = runtime.outputEncoding,
+                streamsAdapted = runtime.streamsAdapted,
+            )
+        }
     exitCliProcess(
         runCli(
             args,
@@ -32,26 +34,36 @@ public fun main(args: Array<String>) {
 internal fun runCli(
     args: Array<String>,
     executor: InspectionExecutor? = null,
-    requestLoader: RequestLoader = HostRequestLoader(platformRequestFileSystem()),
-    editorLauncher: EditorLauncher = platformEditorLauncher(),
+    requestLoader: RequestLoader? = null,
+    editorLauncher: EditorLauncher? = null,
     environment: CliEnvironment = platformCliEnvironment,
-    cacheDirectory: String? = defaultCacheDirectory(),
-    presentation: CliPresentation = platformCliPresentation(environment),
+    cacheDirectoryProvider: () -> String? = { defaultCacheDirectory() },
+    presentation: CliPresentation? = null,
 ): Int {
+    if (args.size == 1 && args[0] == "--version") {
+        println(platformCliVersion())
+        return ExitCode.SUCCESS.code
+    }
     val preParsed = PreParsedPackageOptions()
     val remaining = preprocessArguments(args.toList(), preParsed)
-    val actualExecutor = executor ?: FacadeInspectionExecutor(cacheDirectory = cacheDirectory)
+    val resolvedCacheDirectory =
+        lazy(LazyThreadSafetyMode.NONE) {
+            cacheDirectoryProvider()
+        }
+    val actualExecutor =
+        executor ?: LazyInspectionExecutor {
+            FacadeInspectionExecutor(cacheDirectory = resolvedCacheDirectory.value)
+        }
     val command =
         CartoucheCli(
             executor = actualExecutor,
-            requestLoader = requestLoader,
-            editorLauncher = editorLauncher,
+            requestLoader = requestLoader ?: LazyRequestLoader { HostRequestLoader(platformRequestFileSystem()) },
+            editorLauncher = editorLauncher ?: LazyEditorLauncher { platformEditorLauncher() },
             environment = environment,
             version = platformCliVersion(),
             preParsed = preParsed,
-            presentation = presentation,
-            cacheDirectory = cacheDirectory,
-            cacheOperations = DefaultCacheOperations(cacheDirectory),
+            presentation = presentation ?: LazyCliPresentation { platformCliPresentation(environment) },
+            cacheDirectoryProvider = { resolvedCacheDirectory.value },
         )
     return try {
         command.parse(remaining)

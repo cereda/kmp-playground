@@ -44,6 +44,7 @@ jobs:
           ./gradlew --no-daemon --max-workers=2 \
             :cartouche-cli:jvmTest \
             :cartouche-cli:linuxX64Test \
+            :cartouche-engine:linuxX64Test \
             :cartouche-cli:jvmDistZip \
             :cartouche-cli:linuxX64DistZip \
             --stacktrace
@@ -67,6 +68,8 @@ jobs:
           path: |
             cartouche-cli/build/test-results/**
             cartouche-cli/build/reports/tests/**
+            cartouche-engine/build/test-results/**
+            cartouche-engine/build/reports/tests/**
           if-no-files-found: ignore
 
   linux-arm64:
@@ -214,6 +217,7 @@ jobs:
           ./gradlew --no-daemon --max-workers=2 \
             :cartouche-cli:jvmTest \
             :cartouche-cli:macosArm64Test \
+            :cartouche-engine:macosArm64Test \
             :cartouche-cli:jvmDistZip \
             :cartouche-cli:macosArm64DistZip \
             --stacktrace
@@ -237,6 +241,8 @@ jobs:
           path: |
             cartouche-cli/build/test-results/**
             cartouche-cli/build/reports/tests/**
+            cartouche-engine/build/test-results/**
+            cartouche-engine/build/reports/tests/**
           if-no-files-found: ignore
 
   windows-x64:
@@ -269,6 +275,7 @@ jobs:
           ./gradlew --no-daemon --max-workers=2 \
             :cartouche-cli:jvmTest \
             :cartouche-cli:mingwX64Test \
+            :cartouche-engine:mingwX64Test \
             :cartouche-cli:jvmDistZip \
             :cartouche-cli:mingwX64DistZip \
             --stacktrace
@@ -290,4 +297,6 @@ jobs:
           path: |
             cartouche-cli/build/test-results/**
             cartouche-cli/build/reports/tests/**
+            cartouche-engine/build/test-results/**
+            cartouche-engine/build/reports/tests/**
           if-no-files-found: ignore

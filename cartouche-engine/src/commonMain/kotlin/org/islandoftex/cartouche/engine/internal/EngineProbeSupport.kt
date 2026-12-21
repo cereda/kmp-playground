@@ -23,7 +23,29 @@ internal fun engineProbeKey(fields: List<String>): String =
 
 /** Encodes a positive list of probe values into one opaque cache value. */
 internal fun encodeEngineProbeValues(values: List<String>): String =
-    buildString {
+    encodeEngineProbeValues(values, Int.MAX_VALUE) ?: error("The encoded probe value exceeds the platform limit.")
+
+/**
+ * Encodes a positive list of probe values into one opaque cache value, or
+ * returns null when its size would exceed [maxLength] characters.
+ */
+internal fun encodeEngineProbeValues(
+    values: List<String>,
+    maxLength: Int,
+): String? {
+    val length =
+        values.fold(
+            values.size
+                .toString()
+                .length
+                .toLong(),
+        ) { total, value ->
+            total + 2L + value.length.toString().length + value.length
+        }
+    if (length > maxLength.toLong()) {
+        return null
+    }
+    return buildString {
         append(values.size)
         values.forEach { value ->
             append('|')
@@ -32,6 +54,7 @@ internal fun encodeEngineProbeValues(values: List<String>): String =
             append(value)
         }
     }
+}
 
 /** Decodes values written by [encodeEngineProbeValues], or null if malformed. */
 @Suppress("ReturnCount")

@@ -12,6 +12,7 @@ internal class EngineContextSourceResolver(
     private val configuration: TeXEngineConfiguration,
     private val fileSystem: EngineFileSystem,
     probeCache: EngineProbeCache? = null,
+    private val resolveToolPath: ((String) -> String?)? = null,
 ) {
     private val probeLookup = EngineProbeLookup(probeCache, fileSystem)
 
@@ -83,12 +84,13 @@ internal class EngineContextSourceResolver(
         workingDirectory: String,
     ): List<Pair<Int, String>> {
         val toolPath =
-            resolveCachedExecutable(
-                fileSystem = fileSystem,
-                probeLookup = probeLookup,
-                name = configuration.kpseWhich,
-                workingDirectory = workingDirectory,
-            ) ?: return emptyList()
+            resolveToolPath?.invoke(workingDirectory)
+                ?: resolveCachedExecutable(
+                    fileSystem = fileSystem,
+                    probeLookup = probeLookup,
+                    name = configuration.kpseWhich,
+                    workingDirectory = workingDirectory,
+                ) ?: return emptyList()
         val arguments = listOf("--format=tex", "--") + lookups.map { (_, path) -> path }
         val cacheKey =
             engineProbeKey(listOf("kpsewhich-batch", toolPath, workingDirectory) + arguments)

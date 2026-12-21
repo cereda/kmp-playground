@@ -5,13 +5,13 @@ package org.islandoftex.cartouche.engine.internal
 
 import kotlinx.cinterop.ByteVar
 import kotlinx.cinterop.ExperimentalForeignApi
-import kotlinx.cinterop.alloc
+import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.allocArray
 import kotlinx.cinterop.get
 import kotlinx.cinterop.memScoped
-import kotlinx.cinterop.ptr
 import kotlinx.cinterop.set
 import kotlinx.cinterop.toKString
+import kotlinx.cinterop.usePinned
 import platform.posix.R_OK
 import platform.posix.W_OK
 import platform.posix.X_OK
@@ -91,39 +91,52 @@ private class NativeEngineFileSystem : EngineFileSystem {
 
     override fun readText(path: String): String? {
         val file = fopen(path, "rb") ?: return null
-        val bytes = mutableListOf<Byte>()
-        memScoped {
-            val buffer = allocArray<ByteVar>(READ_BUFFER_SIZE)
+        try {
+            var bytes = ByteArray(READ_BUFFER_SIZE)
+            var size = 0
             while (true) {
-                val count = fread(buffer, 1uL, READ_BUFFER_SIZE.toULong(), file).toInt()
+                if (size == bytes.size) {
+                    bytes = bytes.copyOf(bytes.size * 2)
+                }
+                val count =
+                    bytes.usePinned { pinned ->
+                        fread(
+                            pinned.addressOf(size),
+                            1uL,
+                            (bytes.size - size).toULong(),
+                            file,
+                        ).toInt()
+                    }
                 if (count <= 0) {
                     break
                 }
-                repeat(count) { index -> bytes += buffer[index] }
+                size += count
             }
+            return bytes.decodeToString(0, size)
+        } finally {
+            fclose(file)
         }
-        fclose(file)
-        return bytes.toByteArray().decodeToString()
     }
 
+    @Suppress("ReturnCount")
     override fun writeText(
         path: String,
         text: String,
     ): Boolean {
         val file = fopen(path, "wb") ?: return false
-        val bytes = text.encodeToByteArray()
-        val written =
-            memScoped {
-                if (bytes.isEmpty()) {
-                    0uL
-                } else {
-                    val buffer = allocArray<ByteVar>(bytes.size)
-                    bytes.forEachIndexed { index, value -> buffer[index] = value }
-                    fwrite(buffer, 1uL, bytes.size.toULong(), file)
-                }
+        try {
+            val bytes = text.encodeToByteArray()
+            if (bytes.isEmpty()) {
+                return true
             }
-        fclose(file)
-        return written == bytes.size.toULong()
+            val written =
+                bytes.usePinned { pinned ->
+                    fwrite(pinned.addressOf(0), 1uL, bytes.size.toULong(), file)
+                }
+            return written == bytes.size.toULong()
+        } finally {
+            fclose(file)
+        }
     }
 
     override fun delete(path: String): Boolean = remove(path) == 0

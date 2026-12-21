@@ -223,6 +223,64 @@ class CacheCliJvmTest {
         }
     }
 
+    @Test
+    fun `cache status prune and clear account for probe-only entries`() {
+        val root = Files.createTempDirectory("cartouche-cache-probe-only")
+        val source = root.resolve("source.tex")
+        val sourceArgument = source.toString().replace('\\', '/')
+        Files.writeString(source, "\\def\\alpha{one}\n")
+        try {
+            val directory = root.resolve("v1").toString()
+            val probeCache = TreasureMapProbeCache(directory)
+            val environment = mapOf("PATH" to "/bin")
+            val key = "cartouche-engine-probe/1|12:source-index|1:1|20:$sourceArgument"
+            val value = "1|4:name|0|0"
+            probeCache.store(key, value, listOf(sourceArgument), environment)
+
+            val status =
+                testCli(
+                    "--output json cache status",
+                    cacheDirectory = directory,
+                )
+            status.requireStatus(0)
+            assertContains(status.stdout, "\"entries\":1")
+            val bytes =
+                Regex("\"bytes\":(\\d+)")
+                    .find(status.stdout)
+                    ?.groupValues
+                    ?.get(1)
+                    ?.toLong()
+            assertTrue((bytes ?: 0L) > 0L)
+
+            Files.writeString(source, "\\def\\beta{two}\n")
+            val pruned =
+                testCli(
+                    "--output json cache prune",
+                    cacheDirectory = directory,
+                )
+            pruned.requireStatus(0)
+            assertContains(pruned.stdout, "\"pruned\":1")
+
+            probeCache.store(key, value, listOf(sourceArgument), environment)
+            val cleared =
+                testCli(
+                    "--output json cache clear",
+                    cacheDirectory = directory,
+                )
+            cleared.requireStatus(0)
+            assertContains(cleared.stdout, "\"cleared\":1")
+            val afterClear =
+                testCli(
+                    "--output json cache status",
+                    cacheDirectory = directory,
+                )
+            afterClear.requireStatus(0)
+            assertContains(afterClear.stdout, "\"entries\":0")
+        } finally {
+            deleteRecursively(root)
+        }
+    }
+
     private fun deleteRecursively(directory: Path) {
         if (!Files.exists(directory)) {
             return

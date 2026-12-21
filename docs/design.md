@@ -816,23 +816,32 @@ public interface EngineProbeCache {
 
 public class TreasureMapProbeCache(
     directory: String,
-) : EngineProbeCache
+) : EngineProbeCache {
+    public fun prepare(): Boolean
+}
 ```
 
 `TreasureMapProbeCache` stores entries in the `probes` collection of the same
 TreasureMap directory used for inspections, with schema marker
 `cartouche-engine-probe/1`. Keys are deterministic, length-prefixed probe keys
-for executable resolution, version probes, individual Kpathsea lookups, and
-complete ConTeXt source-lookup batches. Values are positive facts only; a
-blank or negative result is never stored. Entries record observed file stamps
-for executables, tools, and resolved paths plus a snapshot of the allowlisted
+for consolidated executable resolution-and-version probes, individual Kpathsea
+lookups, complete ConTeXt source-lookup batches, and parsed source-definition
+indexes. Values are positive facts only; a blank or negative result is never
+stored. Entries record observed file stamps for executables, tools, resolved
+paths, and indexed sources plus a snapshot of the allowlisted
 environment variables relevant to host and Kpathsea lookups. Reads are
 read-only and treat missing, stale, corrupt, misaddressed, or environment-
 mismatched entries as misses; cached paths are revalidated for executability,
 tool identity, and readability before use. Writes claim the single-writer lock,
-heal a corrupt directory once, and otherwise skip the write. There is no
-time-based expiry, and probes and inspection answers remain separate
-collections under one shared root.
+heal a corrupt directory once, and otherwise skip the write. `prepare()` opens
+the database read-write once to create it when absent or verify it when
+present, writes no probe entry, never clears, prunes, deletes, or self-heals
+the path, and returns `false` on locked, corrupt, or I/O failure. Persisted
+source-definition indexes are bounded to 256 KiB of encoded probe values;
+malformed, out-of-range, or oversized values are ignored, rebuilt by scanning
+the source, and oversized results are not persisted. There is no time-based
+expiry, and probes and inspection answers remain separate collections under
+one shared root.
 
 ### First-party TeX-engine backend
 
@@ -1172,7 +1181,8 @@ dependency of any required task.
 - Engine tests cover memoized executable probes, immutable session asset
   resolution reuse, Kpathsea lookup deduplication, persistent positive probe
   reuse, environment and stamp invalidation, executable/tool revalidation,
-  malformed cached-value rejection, ConTeXt batch completion rules, and the
+  malformed cached-value rejection, ConTeXt batch completion rules, large
+  native file round-trips, focused definition-lookup equivalence, and the
   preservation of one generated document per independent query and probe.
 
 ### Fixture discipline
@@ -1270,9 +1280,11 @@ DSL, engine, cache, session, and backend-SPI examples during the ordinary
 production coverage aggregate.
 
 The non-published `cartouche-benchmarks` JVM module carries opt-in JMH
-microbenchmarks for the cache face. Reproducible end-to-end CLI benchmarks
-live in `scripts/benchmarks/cli.sh` and use `hyperfine`. Benchmarks are not
-part of ordinary CI gates.
+microbenchmarks for the cache face and an opt-in `engineProfile` task that
+reports engine-backend phase timings, process launches, and probe-cache
+activity. Reproducible end-to-end CLI benchmarks live in
+`scripts/benchmarks/cli.sh` and use `hyperfine`. Benchmarks are not part of
+ordinary CI gates.
 
 The non-published `cartouche-cli` module is Kotlin Multiplatform for JVM,
 Linux x64, Linux ARM64, macOS ARM64, and Windows x64. It produces the
@@ -1305,21 +1317,38 @@ wraps each selected backend with `CachedInspectionBackend` and
 `Homeport.app("cartouche", namespace = "IoT").cache("v1")`; the first-party
 engine backend additionally receives a `TreasureMapProbeCache` over the same
 directory so positive host probes and asset resolutions persist in the separate
-`probes` collection. The CLI adds `cache status`, `cache clear`, and
-`cache prune` actions whose counts cover both collections, whose byte size
+`probes` collection. For that backend, the CLI starts a cold cache preparation
+in the background on the first queued probe store and drains queued probe
+stores on a background writer while engine and Kpathsea processes continue;
+reads during an in-flight preparation miss instead of racing it, and the
+invocation joins preparation and drains all queued stores before returning or
+reporting a failure. Preparation and background writes are best effort and add
+no flags, output, or exit codes. The CLI adds `cache status`, `cache clear`,
+and `cache prune` actions whose counts cover both collections, whose byte size
 reports the shared root, and whose progress shares the existing stderr-only
 presentation policies.
 
 The engine and CLI share a set of invocation-scoped performance foundations
 without sharing TeX state. One backend/facade instance is reused between
-availability checks and execution; executable `--version` probes are memoized
-per executable and working directory; immutable asset resolutions are memoized
-by complete session, query kind, and component identity; and Kpathsea lookups
-are deduplicated by tool, working directory, and arguments. Before an
-invocation, the engine can reuse fresh positive probe facts from the optional
-persistent probe cache after executable/tool identity, file-stamp, environment,
-and resolved-path readability validation; negative outcomes are never reused.
-The CLI additionally
+availability checks and execution; executable resolution and `--version`
+probing share one memoized validated probe per executable and invocation
+directory; immutable asset resolutions are memoized by complete session, query
+kind, and component identity; Kpathsea lookups are deduplicated by tool,
+working directory, and arguments, and single-file `kpsewhich` requirements
+sharing a format search are batched per invocation while retaining per-file
+probe keys and missing entries. ConTeXt source lookups reuse the resolved tool
+path from the same invocation. Before an invocation, the engine can reuse
+fresh positive probe facts from the optional persistent probe cache after
+executable/tool identity, file-stamp, environment, and resolved-path
+readability validation; negative outcomes are never reused. Parsed
+source-definition indexes for stamped source files are bounded to 256 KiB,
+validated against the current source line count, and rejected and rebuilt
+when malformed or oversized, while focused lookups still reconstruct excerpts
+from the unchanged source text. The CLI resolves
+default cache, backend, presentation, request-loader, and editor-launcher
+wiring lazily, and reports `--version` before constructing the full command
+graph so parse, help, version, and validation outcomes avoid unused
+initialization. The CLI additionally
 memoizes exact `(backend, complete session, exact query)` answers within one
 invocation, sharing in-flight work and reusing only deterministic successful or
 `NOT_FOUND` results; process exceptions and non-deterministic failures are never

@@ -228,12 +228,14 @@ public class TeXEngineBackend internal constructor(
         EngineControlSequenceQueries(
             runner = inspectionRunner,
             fileSystem = fileSystem,
+            probeCache = probeCache,
         )
     private val capabilityQueries =
         EngineCapabilityQueries(
             runner = inspectionRunner,
             controlSequences = controlSequenceQueries,
             fileSystem = fileSystem,
+            probeCache = probeCache,
         )
 
     /** The backend's stable name. */

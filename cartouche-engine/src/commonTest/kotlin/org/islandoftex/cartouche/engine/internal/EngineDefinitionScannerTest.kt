@@ -1,10 +1,15 @@
 // SPDX-License-Identifier: BSD-3-Clause
 package org.islandoftex.cartouche.engine.internal
 
+import org.islandoftex.cartouche.engine.EngineProbeCache
 import org.islandoftex.cartouche.engine.FakeEngineFileSystem
+import org.islandoftex.cartouche.engine.FakeEngineProbeCache
+import org.islandoftex.cartouche.engine.RecordedProbeFact
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class EngineDefinitionScannerTest {
@@ -450,5 +455,201 @@ class EngineDefinitionScannerTest {
         val definitions = EngineDefinitionScanner(fileSystem).scan("/tex/source.tex")
 
         assertEquals(listOf("foo1"), definitions.map { definition -> definition.name })
+    }
+
+    @Test
+    fun `focused lookup returns the same earliest definition as a full scan`() {
+        val text =
+            """
+            \def\visible{first}
+            \expandafter   \def\hidden{body}
+            \newenvironment{first}{}{}
+            \newtheorem{theorem}{Theorem}
+            \newcounter{counter}
+            \newcommand{\visible}{second}
+            """.trimIndent() + "\n"
+        val fileSystem = FakeEngineFileSystem()
+        fileSystem.files["/tex/source.tex"] = text
+        val scanner = EngineDefinitionScanner(fileSystem)
+        val all = scanner.scan("/tex/source.tex")
+
+        listOf("visible", "endfirst", "theorem", "c@theorem", "thecounter").forEach { name ->
+            assertEquals(
+                all.first { definition -> definition.name == name },
+                scanner.find("/tex/source.tex", name),
+                name,
+            )
+        }
+        assertEquals(all.filter { it.name == "hidden" }, emptyList())
+        assertNull(scanner.find("/tex/source.tex", "hidden"))
+        assertNull(scanner.find("/tex/source.tex", "missing"))
+        assertEquals(
+            all.first { definition -> definition.name == "visible" },
+            scanner.findText(text, "/tex/source.tex", "visible"),
+        )
+    }
+
+    @Test
+    fun `scanned source indexes persist and reconstruct definitions`() {
+        val fileSystem = FakeEngineFileSystem()
+        fileSystem.files["/tex/source.tex"] =
+            "\\def\\first{one}\n" +
+            "\\newcommand{\\second}{two}\n" +
+            "\\newenvironment{third}{}{}\n"
+        val cache = FakeEngineProbeCache()
+        val first = EngineDefinitionScanner(fileSystem, cache).scan("/tex/source.tex")
+        assertEquals(
+            listOf("first", "second", "third", "endthird"),
+            first.map { definition -> definition.name },
+        )
+        val indexKey = cache.stores.single { store -> store.key.contains("source-index") }.key
+        assertEquals(listOf("/tex/source.tex"), cache.stores.single { store -> store.key == indexKey }.files)
+
+        cache.loads.clear()
+        val secondScanner = EngineDefinitionScanner(fileSystem, cache)
+        assertEquals(first, secondScanner.scan("/tex/source.tex"))
+        assertTrue(cache.loads.any { (key, _) -> key == indexKey })
+        assertEquals(
+            first.first { definition -> definition.name == "second" },
+            secondScanner.find("/tex/source.tex", "second"),
+        )
+    }
+
+    @Test
+    fun `malformed source indexes are rejected and repaired`() {
+        val fileSystem = FakeEngineFileSystem()
+        fileSystem.files["/tex/source.tex"] = "\\def\\first{one}\n\\newcommand{\\second}{two}\n"
+        val cache = FakeEngineProbeCache()
+        val scanner = EngineDefinitionScanner(fileSystem, cache)
+        val expected = scanner.scan("/tex/source.tex")
+        val indexKey = cache.stores.single { store -> store.key.contains("source-index") }.key
+        val malformedValues =
+            listOf(
+                "malformed",
+                "0",
+                encodeEngineProbeValues(listOf("first", "0")),
+                encodeEngineProbeValues(listOf("first", "not-a-number", "0")),
+                encodeEngineProbeValues(listOf("first", "-1", "0")),
+                encodeEngineProbeValues(listOf("first", "1", "0")),
+                encodeEngineProbeValues(listOf("first", "3", "3")),
+                encodeEngineProbeValues(listOf(" ", "0", "0")),
+                "x".repeat(SOURCE_INDEX_MAX_CHARS + 1),
+            )
+
+        malformedValues.forEach { malformed ->
+            cache.facts[indexKey] =
+                RecordedProbeFact(
+                    value = malformed,
+                    files = listOf("/tex/source.tex"),
+                    environment = emptyMap(),
+                )
+            val storesBefore = cache.stores.size
+            val repaired = EngineDefinitionScanner(fileSystem, cache).scan("/tex/source.tex")
+
+            assertEquals(expected, repaired)
+            assertEquals(storesBefore + 1, cache.stores.count { store -> store.key == indexKey })
+            assertNotEquals(malformed, cache.facts[indexKey]?.value)
+        }
+    }
+
+    @Test
+    fun `oversized source indexes are not persisted`() {
+        val fileSystem = FakeEngineFileSystem()
+        val definitionCount = 4_500
+        fileSystem.files["/tex/large.tex"] =
+            buildString {
+                repeat(definitionCount) { index ->
+                    val suffix =
+                        index
+                            .toString()
+                            .map { digit -> ('a'.code + (digit - '0')).toChar() }
+                            .joinToString("")
+                    append("\\def\\")
+                    append("a".repeat(60))
+                    append(suffix)
+                    append("{value}\n")
+                }
+            }
+        val cache = FakeEngineProbeCache()
+        val scanner = EngineDefinitionScanner(fileSystem, cache)
+
+        val definitions = scanner.scan("/tex/large.tex")
+
+        assertEquals(definitionCount, definitions.size)
+        assertTrue(cache.stores.isEmpty())
+        assertEquals(definitions.last(), scanner.find("/tex/large.tex", definitions.last().name))
+        assertEquals(definitions.last(), scanner.scan("/tex/large.tex").last())
+        assertTrue(cache.stores.isEmpty())
+    }
+
+    @Test
+    fun `modified or deleted sources invalidate persisted indexes`() {
+        val fileSystem = FakeEngineFileSystem()
+        fileSystem.files["/tex/source.tex"] = "\\def\\alpha{one}\n"
+        val cache = ContentStampedProbeCache(fileSystem)
+        val first = EngineDefinitionScanner(fileSystem, cache).scan("/tex/source.tex")
+
+        assertEquals(listOf("alpha"), first.map { definition -> definition.name })
+        assertEquals(1, cache.stores)
+        assertEquals(first, EngineDefinitionScanner(fileSystem, cache).scan("/tex/source.tex"))
+        assertEquals(1, cache.stores)
+
+        fileSystem.files["/tex/source.tex"] = "\\def\\beta{two}\n\\def\\gamma{three}\n"
+        val modified = EngineDefinitionScanner(fileSystem, cache).scan("/tex/source.tex")
+
+        assertEquals(listOf("beta", "gamma"), modified.map { definition -> definition.name })
+        assertEquals(2, cache.stores)
+        assertNull(EngineDefinitionScanner(fileSystem, cache).find("/tex/source.tex", "alpha"))
+        assertEquals("beta", EngineDefinitionScanner(fileSystem, cache).find("/tex/source.tex", "beta")?.name)
+
+        fileSystem.files.remove("/tex/source.tex")
+        assertTrue(EngineDefinitionScanner(fileSystem, cache).scan("/tex/source.tex").isEmpty())
+        assertNull(EngineDefinitionScanner(fileSystem, cache).find("/tex/source.tex", "beta"))
+        assertEquals(2, cache.stores)
+    }
+
+    @Test
+    fun `verbatim end markers permit whitespace before the brace`() {
+        val fileSystem = FakeEngineFileSystem()
+        fileSystem.files["/tex/source.tex"] =
+            "\\begin{verbatim}\n" +
+            "\\newcommand{\\inside}{value}\n" +
+            "\\end \t{verbatim}\n" +
+            "\\newcommand{\\after}{value}\n"
+
+        val names =
+            EngineDefinitionScanner(fileSystem)
+                .scan("/tex/source.tex")
+                .map { definition -> definition.name }
+
+        assertFalse("inside" in names)
+        assertTrue("after" in names)
+    }
+}
+
+private class ContentStampedProbeCache(
+    private val fileSystem: FakeEngineFileSystem,
+) : EngineProbeCache {
+    private val facts = mutableMapOf<String, Pair<String, Map<String, String?>>>()
+    var stores: Int = 0
+        private set
+
+    override fun load(
+        key: String,
+        environment: Map<String, String>,
+    ): String? {
+        val fact = facts[key] ?: return null
+        val current = fact.second.mapValues { (path, _) -> fileSystem.files[path] }
+        return fact.first.takeIf { current == fact.second }
+    }
+
+    override fun store(
+        key: String,
+        value: String,
+        files: List<String>,
+        environment: Map<String, String>,
+    ) {
+        stores += 1
+        facts[key] = value to files.associateWith { path -> fileSystem.files[path] }
     }
 }

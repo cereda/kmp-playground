@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: BSD-3-Clause
 package org.islandoftex.cartouche.engine.internal
 
+import org.islandoftex.cartouche.engine.EngineProbeCache
+
 /** One definition found in an original source file. */
 internal data class EngineDefinitionLocation(
     val path: String,
@@ -12,7 +14,10 @@ internal data class EngineDefinitionLocation(
 internal class EngineSourceLocator(
     private val fileSystem: EngineFileSystem,
     private val workingDirectory: String,
+    probeCache: EngineProbeCache? = null,
 ) {
+    private val scanner = EngineDefinitionScanner(fileSystem, probeCache)
+
     /** Resolves the file reported by the engine's origin hook. */
     fun resolveOriginFile(
         originFile: String,
@@ -57,10 +62,7 @@ internal class EngineSourceLocator(
         resolvedOrigin?.let { path -> candidates += fileSystem.absolutePath(path) }
 
         candidates.forEach { path ->
-            val definitions = definitionsIn(path, controlSequenceName)
-            if (definitions.isNotEmpty()) {
-                return definitions.first()
-            }
+            definitionsIn(path, controlSequenceName)?.let { definition -> return definition }
         }
         val documentLocation =
             locateInDocument(
@@ -86,9 +88,8 @@ internal class EngineSourceLocator(
         if (documentText == null || documentPath == null) {
             return null
         }
-        return EngineDefinitionScanner(fileSystem)
-            .scanText(documentText, documentPath, documentSourceRanges)
-            .firstOrNull { definition -> definition.name == controlSequenceName }
+        return scanner
+            .findText(documentText, documentPath, controlSequenceName, documentSourceRanges)
             ?.toLocation()
     }
 
@@ -100,9 +101,8 @@ internal class EngineSourceLocator(
         fallbackSourcePaths.forEach { path ->
             val absolute = fileSystem.absolutePath(path)
             if (absolute !in excluded) {
-                val definitions = definitionsIn(absolute, controlSequenceName)
-                if (definitions.isNotEmpty()) {
-                    return definitions.first()
+                definitionsIn(absolute, controlSequenceName)?.let { definition ->
+                    return definition
                 }
             }
         }
@@ -158,11 +158,10 @@ internal class EngineSourceLocator(
     private fun definitionsIn(
         path: String,
         controlSequenceName: String,
-    ): List<EngineDefinitionLocation> =
-        EngineDefinitionScanner(fileSystem)
-            .scan(path)
-            .filter { definition -> definition.name == controlSequenceName }
-            .map { definition -> definition.toLocation() }
+    ): EngineDefinitionLocation? =
+        scanner
+            .find(path, controlSequenceName)
+            ?.toLocation()
 
     private fun EngineDiscoveredDefinition.toLocation(): EngineDefinitionLocation =
         EngineDefinitionLocation(

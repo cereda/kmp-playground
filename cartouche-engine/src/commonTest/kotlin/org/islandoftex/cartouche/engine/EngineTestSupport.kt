@@ -262,6 +262,7 @@ internal class FakeEngineRunner(
         if ("--" in command.arguments) {
             val requested = command.arguments.dropWhile { argument -> argument != "--" }.drop(1)
             val paths = requested.map { name -> kpsePaths[name] }
+            paths.filterNotNull().forEach { path -> fileSystem.files.getOrPut(path) { "" } }
             return ProcessResult(
                 exitCode = if (paths.all { path -> path != null }) 0 else 1,
                 standardOutput = paths.joinToString("\n") { path -> path.orEmpty() },

@@ -265,10 +265,11 @@ memoizes executable/asset probes and Kpathsea lookups, and reuses exact
 duplicate query results with in-flight deduplication while keeping distinct
 sessions and queries isolated. For the engine backend, a separate
 `TreasureMapProbeCache` collection under the same root persists positive
-executable resolutions, version probes, `kpsewhich` lookups, and complete
-ConTeXt source-lookup batches with file stamps and relevant environment
-snapshots; negative facts are never stored, cached paths are revalidated before
-reuse, and cache failures degrade to uncached execution. `cache status`,
+consolidated executable resolution-and-version probes, `kpsewhich` lookups,
+complete ConTeXt source-lookup batches, and parsed source-definition indexes
+with file stamps and relevant environment snapshots; negative facts are never
+stored, cached paths are revalidated before reuse, and cache failures degrade
+to uncached execution. `cache status`,
 `cache clear`, and `cache prune` inspect and maintain both collections under
 the shared root; their progress follows the same stderr-only presentation
 policies. `--color`, `--progress`, `--animation`, and
@@ -989,15 +990,21 @@ val probeCache = TreasureMapProbeCache(
 val backend = TeXEngineBackend(RheaProcessRunner(), probeCache)
 ```
 
-`TreasureMapProbeCache` stores only positive executable resolutions, version
-probes, individual Kpathsea lookups, and complete ConTeXt source-lookup batches
-in a separate `probes` collection under the same root. Entries carry
+`TreasureMapProbeCache` stores only positive executable resolution-and-version
+probes, individual Kpathsea lookups, complete ConTeXt source-lookup batches,
+and parsed source-definition indexes in a separate `probes` collection under
+the same root. Entries carry
 deterministic keys, schema marker `cartouche-engine-probe/1`, observed file
 stamps, and an allowlisted environment snapshot. Read-only lookups treat
 missing, stale, corrupt, or mismatched entries as misses, cached paths are
 revalidated for executable/tool identity and readability, and writes use the
-single-writer claim with self-healing and graceful fallback. There is no
-time-based expiry, and negative probe outcomes are never persisted.
+single-writer claim with self-healing and graceful fallback. `prepare()` opens
+the database read-write once to create or verify it without writing entries,
+clearing, pruning, deleting, or self-healing; it returns `false` on locked,
+corrupt, or I/O failure. Persisted source-definition indexes are capped at
+256 KiB and malformed, out-of-range, or oversized values are rebuilt by
+scanning. There is no time-based expiry, and negative probe outcomes are never
+persisted.
 
 ### Benchmarks
 
@@ -1014,9 +1021,21 @@ End-to-end CLI benchmarks use the reproducible `hyperfine` script:
 scripts/benchmarks/cli.sh /path/to/cartouche build/benchmarks/cli.json
 ```
 
-The full inspection benchmark comparisons require an installed TeX system;
-startup measurements do not. Benchmarks are opt-in and are not part of the
-ordinary CI gates.
+The script covers CLI startup, engine-backend cold and warm caches, bounded
+parallel queries, `value`, `inspect`, and LaTeX origin/source lookups.
+`CARTOUCHE_BENCH_WARMUP` and `CARTOUCHE_BENCH_RUNS` override hyperfine's
+defaults. The full inspection benchmark comparisons require an installed TeX
+system; startup measurements do not.
+
+The opt-in engine profiler runs the first-party backend against temporary
+TreasureMap caches and reports phase timings, external process counts, and
+probe-cache loads, hits, and stores:
+
+```shell
+./gradlew :cartouche-benchmarks:engineProfile
+```
+
+Benchmarks are opt-in and are not part of the ordinary CI gates.
 
 The default `RheaProcessRunner` delegates process execution to
 [Rhea](https://gitlab.com/islandoftex/libraries/rhea). It preserves standard

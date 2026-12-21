@@ -155,6 +155,24 @@ public class TreasureMapProbeCache internal constructor(
         }
 
     /**
+     * Opens the cache database read-write once to create or verify it.
+     *
+     * No probe entry is written. Existing data is never deleted or healed:
+     * a locked, corrupt, or otherwise unusable database reports failure and
+     * stays untouched for the normal read/write paths to handle.
+     *
+     * @return `true` when the database opens read-write, `false` on failure.
+     */
+    public fun prepare(): Boolean =
+        try {
+            runBlocking {
+                open(OpenMode.ReadWrite).use { true }
+            }
+        } catch (_: Exception) {
+            false
+        }
+
+    /**
      * Deletes every persisted probe entry.
      *
      * @return the number of entries removed.

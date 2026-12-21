@@ -7,12 +7,14 @@ import kotlinx.cinterop.ByteVar
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.UIntVar
 import kotlinx.cinterop.UShortVar
+import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.allocArray
 import kotlinx.cinterop.get
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.set
+import kotlinx.cinterop.usePinned
 import kotlinx.cinterop.value
 import platform.windows.CREATE_ALWAYS
 import platform.windows.CloseHandle
@@ -166,24 +168,36 @@ private class MingwEngineFileSystem : EngineFileSystem {
         if (handle == null || handle == INVALID_HANDLE_VALUE) {
             return null
         }
-        val bytes = mutableListOf<Byte>()
         try {
+            var bytes = ByteArray(READ_BUFFER_SIZE)
+            var size = 0
             memScoped {
-                val buffer = allocArray<ByteVar>(READ_BUFFER_SIZE)
                 val count = alloc<UIntVar>()
                 while (true) {
-                    val read = ReadFile(handle, buffer, READ_BUFFER_SIZE.toUInt(), count.ptr, null)
+                    if (size == bytes.size) {
+                        bytes = bytes.copyOf(bytes.size * 2)
+                    }
+                    val requested = bytes.size - size
+                    val read =
+                        bytes.usePinned { pinned ->
+                            ReadFile(
+                                handle,
+                                pinned.addressOf(size),
+                                requested.toUInt(),
+                                count.ptr,
+                                null,
+                            )
+                        }
                     if (read == 0 || count.value == 0u) {
                         break
                     }
-                    val size = count.value.toInt()
-                    repeat(size) { index -> bytes += buffer[index] }
+                    size += count.value.toInt()
                 }
             }
+            return bytes.decodeToString(0, size)
         } finally {
             CloseHandle(handle)
         }
-        return bytes.toByteArray().decodeToString()
     }
 
     @Suppress("ReturnCount")
@@ -205,32 +219,35 @@ private class MingwEngineFileSystem : EngineFileSystem {
             return false
         }
         val bytes = text.encodeToByteArray()
-        var written = 0
         try {
+            if (bytes.isEmpty()) {
+                return true
+            }
             memScoped {
                 val count = alloc<UIntVar>()
+                var written = 0
                 while (written < bytes.size) {
-                    val chunk = bytes.size - written
-                    val buffer = allocArray<ByteVar>(chunk)
-                    repeat(chunk) { index -> buffer[index] = bytes[written + index] }
+                    val requested = bytes.size - written
                     val result =
-                        WriteFile(
-                            handle,
-                            buffer,
-                            chunk.toUInt(),
-                            count.ptr,
-                            null,
-                        )
+                        bytes.usePinned { pinned ->
+                            WriteFile(
+                                handle,
+                                pinned.addressOf(written),
+                                requested.toUInt(),
+                                count.ptr,
+                                null,
+                            )
+                        }
                     if (result == 0 || count.value == 0u) {
                         return false
                     }
                     written += count.value.toInt()
                 }
             }
+            return true
         } finally {
             CloseHandle(handle)
         }
-        return true
     }
 
     override fun delete(path: String): Boolean = DeleteFileW(path) != 0

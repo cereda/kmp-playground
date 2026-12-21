@@ -22,6 +22,7 @@ kotlin {
 
 dependencies {
     implementation(project(":cartouche-api"))
+    implementation(project(":cartouche"))
     implementation(project(":cartouche-cache"))
     implementation("org.jetbrains.kotlin:kotlin-stdlib:$kotlinCompatibilityVersion")
     implementation(libs.jmh.core)
@@ -32,5 +33,12 @@ tasks.register<JavaExec>("jmh") {
     group = "verification"
     description = "Runs the in-process JMH microbenchmarks."
     mainClass.set("org.openjdk.jmh.Main")
+    classpath = sourceSets["main"].runtimeClasspath
+}
+
+tasks.register<JavaExec>("engineProfile") {
+    group = "verification"
+    description = "Profiles engine-backend phases, process launches, and probe cache activity."
+    mainClass.set("org.islandoftex.cartouche.benchmarks.EngineProfileKt")
     classpath = sourceSets["main"].runtimeClasspath
 }

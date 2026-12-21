@@ -624,6 +624,42 @@ class EngineAssetResolverTest {
     }
 
     @Test
+    fun `LaTeX file requirements share one kpsewhich batch and preserve missing entries`() {
+        val fileSystem = completeFileSystem()
+        val runner = ResolverRunner()
+        val resolver = EngineAssetResolver(runner, TeXEngineConfiguration(), fileSystem)
+        val session =
+            session(
+                TeXTarget.LaTeX(),
+                DocumentClass("missingclass"),
+                dependencies = listOf(PackageDependency("amsmath")),
+            )
+
+        val resolution = resolver.resolve(session, query(QueryKind.MEANING))
+
+        assertFalse(resolution.isComplete)
+        assertEquals(
+            "/tex/amsmath.sty",
+            resolution.resolvedPaths[EngineAssetRequirement.Package("amsmath")],
+        )
+        assertEquals(
+            listOf("LaTeX document class: missingclass.cls"),
+            resolution.missing.map { requirement -> requirement.displayName },
+        )
+        val batches =
+            runner.commands.filter { command ->
+                command.executable == "/bin/kpsewhich" &&
+                    command.arguments.firstOrNull() == "--format=tex" &&
+                    "--" in command.arguments
+            }
+        assertEquals(1, batches.size)
+        assertEquals(
+            listOf("--format=tex", "--", "missingclass.cls", "amsmath.sty"),
+            batches.single().arguments,
+        )
+    }
+
+    @Test
     fun `kpathsea lookups are shared across distinct sessions`() {
         val fileSystem = completeFileSystem()
         fileSystem.files["/tex/book.cls"] = "class"
@@ -652,7 +688,8 @@ class EngineAssetResolverTest {
             1,
             runner.commands.count { command ->
                 command.executable == "/bin/kpsewhich" &&
-                    command.arguments == listOf("--format=tex", "amsmath.sty")
+                    command.arguments.firstOrNull() == "--format=tex" &&
+                    "amsmath.sty" in command.arguments
             },
         )
         assertEquals(2, runner.commands.count { command -> command.arguments == listOf("--version") })
@@ -932,12 +969,18 @@ private class ResolverRunner : ProcessRunner {
                 ProcessResult(0, "version $executable", "")
             }
         }
-        val requested = command.arguments.last()
-        val path = paths[requested]
-        return if (path == null) {
-            ProcessResult(1, "", "not found")
+        val separator = command.arguments.indexOf("--")
+        val requested =
+            if (separator >= 0) {
+                command.arguments.drop(separator + 1)
+            } else {
+                listOf(command.arguments.last())
+            }
+        val answers = requested.map { name -> paths[name] }
+        return if (answers.all { path -> path != null }) {
+            ProcessResult(0, answers.joinToString("\n") { path -> path.orEmpty() }, "")
         } else {
-            ProcessResult(0, path, "")
+            ProcessResult(1, answers.joinToString("\n") { path -> path.orEmpty() }, "not found")
         }
     }
 }

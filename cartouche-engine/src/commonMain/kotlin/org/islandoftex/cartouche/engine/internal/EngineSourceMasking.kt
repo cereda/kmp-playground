@@ -7,10 +7,13 @@ internal object EngineSourceMasking {
     fun mask(lines: List<String>): List<String> {
         var verbatimEnvironment: String? = null
         return lines.map { line ->
-            val code =
-                codeBeforeComment(
-                    INLINE_VERBATIM.replace(line) { match -> " ".repeat(match.value.length) },
-                )
+            val inlineMasked =
+                if ("\\verb" in line) {
+                    INLINE_VERBATIM.replace(line) { match -> " ".repeat(match.value.length) }
+                } else {
+                    line
+                }
+            val code = codeBeforeComment(inlineMasked)
             val active = verbatimEnvironment
             if (active != null) {
                 if (containsVerbatimEnd(code, active)) {
@@ -18,7 +21,7 @@ internal object EngineSourceMasking {
                 }
                 " ".repeat(line.length)
             } else {
-                val begin = VERBATIM_BEGIN.find(code)
+                val begin = if ("\\begin" in code) VERBATIM_BEGIN.find(code) else null
                 if (begin == null) {
                     code
                 } else {
@@ -37,8 +40,38 @@ internal object EngineSourceMasking {
         environment: String,
         startIndex: Int = 0,
     ): Boolean {
-        val pattern = Regex("\\\\end\\s*\\{" + Regex.escape(environment) + "\\}")
-        return pattern.find(code, startIndex) != null
+        var index = startIndex
+        while (true) {
+            val end = code.indexOf(END_MARKER, index)
+            if (end < 0) {
+                return false
+            }
+            if (matchesVerbatimEnd(code, end, environment)) {
+                return true
+            }
+            index = end + END_MARKER.length
+        }
+    }
+
+    @Suppress("ReturnCount")
+    private fun matchesVerbatimEnd(
+        code: String,
+        end: Int,
+        environment: String,
+    ): Boolean {
+        var cursor = end + END_MARKER.length
+        while (cursor < code.length && code[cursor].isWhitespace()) {
+            cursor += 1
+        }
+        if (cursor >= code.length || code[cursor] != '{') {
+            return false
+        }
+        cursor += 1
+        if (!code.startsWith(environment, cursor)) {
+            return false
+        }
+        val closing = cursor + environment.length
+        return closing < code.length && code[closing] == '}'
     }
 
     private fun codeBeforeComment(line: String): String {
@@ -61,6 +94,7 @@ internal object EngineSourceMasking {
     }
 }
 
+private const val END_MARKER = "\\end"
 private val VERBATIM_BEGIN =
     Regex(
         "\\\\begin\\s*\\{(verbatim\\*?|Verbatim\\*?|lstlisting|minted|comment)\\}",

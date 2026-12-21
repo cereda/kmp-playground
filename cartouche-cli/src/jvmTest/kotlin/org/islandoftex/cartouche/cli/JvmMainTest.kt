@@ -167,6 +167,50 @@ class JvmMainTest {
         assertTrue(runtime.outputEncoding.canEncode("plain"))
     }
 
+    @Test
+    fun `runCli defers cache resolution for parse and validation outcomes`() {
+        var cacheResolutions = 0
+        val cacheDirectoryProvider: () -> String? = {
+            cacheResolutions += 1
+            "/tmp/cartouche-unused-cache"
+        }
+        val executor = RecordingExecutor()
+
+        assertEquals(
+            0,
+            runCli(
+                arrayOf("--version"),
+                executor = executor,
+                cacheDirectoryProvider = cacheDirectoryProvider,
+            ),
+        )
+        assertEquals(
+            0,
+            runCli(
+                arrayOf("--help"),
+                executor = executor,
+                cacheDirectoryProvider = cacheDirectoryProvider,
+            ),
+        )
+        assertEquals(
+            2,
+            runCli(
+                arrayOf("--unknown-option"),
+                executor = executor,
+                cacheDirectoryProvider = cacheDirectoryProvider,
+            ),
+        )
+        assertEquals(
+            0,
+            runCli(
+                arrayOf("meaning", "foo"),
+                executor = executor,
+                cacheDirectoryProvider = cacheDirectoryProvider,
+            ),
+        )
+        assertEquals(0, cacheResolutions)
+    }
+
     private fun successfulProcessCommand(): Pair<String, List<String>> =
         if (System.getProperty("os.name").orEmpty().contains("win", ignoreCase = true)) {
             "cmd.exe" to listOf("/c", "exit 0")

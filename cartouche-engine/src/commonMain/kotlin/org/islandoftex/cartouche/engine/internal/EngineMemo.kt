@@ -16,15 +16,25 @@ import kotlin.concurrent.atomics.update
 internal class EngineMemo<K : Any, V : Any> {
     private val values = AtomicReference<Map<K, V>>(emptyMap())
 
+    /** Returns the memoized value for [key], or null when it is absent. */
+    fun get(key: K): V? = values.load()[key]
+
+    /** Publishes [value] for [key], replacing an earlier value if present. */
+    fun put(
+        key: K,
+        value: V,
+    ) {
+        values.update { current -> current + (key to value) }
+    }
+
     /** Returns the memoized value for [key], computing it on a miss. */
     fun getOrCompute(
         key: K,
         compute: () -> V,
     ): V {
-        val snapshot = values.load()
-        snapshot[key]?.let { cached -> return cached }
+        get(key)?.let { cached -> return cached }
         val computed = compute()
-        values.update { current -> current + (key to computed) }
+        put(key, computed)
         return computed
     }
 }

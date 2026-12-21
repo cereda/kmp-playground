@@ -31,12 +31,25 @@ internal class EngineAssetResolver(
     probeCache: EngineProbeCache? = null,
 ) {
     private val probeLookup = EngineProbeLookup(probeCache, fileSystem)
+    private val executableVersions = EngineMemo<ExecutableVersionKey, ResolvedExecutableVersion>()
     private val contextSources =
-        EngineContextSourceResolver(runner, configuration, fileSystem, probeCache)
-    private val versionProbes = EngineMemo<VersionProbeKey, ProbedVersion>()
+        EngineContextSourceResolver(
+            runner = runner,
+            configuration = configuration,
+            fileSystem = fileSystem,
+            probeCache = probeCache,
+        ) { workingDirectory ->
+            executableVersions
+                .get(
+                    ExecutableVersionKey(
+                        name = configuration.kpseWhich,
+                        workingDirectory = workingDirectory,
+                        probeDirectory = probeDirectoryFor(workingDirectory),
+                    ),
+                )?.path
+        }
     private val resolutions = EngineMemo<ResolutionKey, EngineAssetResolution>()
     private val kpseLookups = EngineMemo<KpseLookupKey, ResolvedKpsePath>()
-    private val executableLookups = EngineMemo<ExecutableLookupKey, ResolvedExecutable>()
 
     /** Resolves every asset needed by one session and query. */
     fun resolve(
@@ -108,8 +121,9 @@ internal class EngineAssetResolver(
                 fileSystem.currentDirectory()
             }
         val toolRequirement = EngineAssetRequirement.Tool(configuration.kpseWhich)
-        val toolPath = findExecutable(configuration.kpseWhich, workingDirectory)
-        val toolVersion = toolPath?.let { path -> probeVersion(path, probeDirectory) }
+        val tool = resolveExecutableVersion(configuration.kpseWhich, workingDirectory, probeDirectory)
+        val toolPath = tool.path
+        val toolVersion = tool.version
         if (toolPath == null || toolVersion == null) {
             missing += toolRequirement
         } else {
@@ -184,8 +198,10 @@ internal class EngineAssetResolver(
         }
         val requirement =
             EngineAssetRequirement.Engine(configuration.executables[session.target.engine])
-        val path = findExecutable(requirement.executable, workingDirectory)
-        val version = path?.let { executable -> probeVersion(executable, probeDirectory) }
+        val executable =
+            resolveExecutableVersion(requirement.executable, workingDirectory, probeDirectory)
+        val path = executable.path
+        val version = executable.version
         emitAsset(
             InspectionEvent.Asset.Kind.ENGINE,
             resolved = path != null && version != null,
@@ -204,20 +220,35 @@ internal class EngineAssetResolver(
     ): EngineTexAssets {
         val missing = mutableListOf<EngineAssetRequirement>()
         val resolvedPaths = mutableMapOf<EngineAssetRequirement, String>()
-        val probeDirectory =
-            if (fileSystem.isWritableDirectory(workingDirectory)) {
-                workingDirectory
+        val probeDirectory = probeDirectoryFor(workingDirectory)
+        val batchFileNames = requirements.mapNotNull(::batchFileName).distinct()
+        val batchedPaths =
+            if (
+                hostAssets.toolPath != null &&
+                hostAssets.toolAvailable &&
+                batchFileNames.isNotEmpty()
+            ) {
+                resolveFileBatch(batchFileNames, hostAssets.toolPath, probeDirectory)
             } else {
-                fileSystem.currentDirectory()
+                emptyMap()
             }
         requirements.forEach { requirement ->
+            val fileName = batchFileName(requirement)
             val path =
-                resolveRequirement(
-                    requirement,
-                    probeDirectory,
-                    hostAssets.toolPath,
-                    hostAssets.toolAvailable,
-                )
+                if (
+                    fileName != null &&
+                    hostAssets.toolPath != null &&
+                    hostAssets.toolAvailable
+                ) {
+                    batchedPaths[fileName]
+                } else {
+                    resolveRequirement(
+                        requirement,
+                        probeDirectory,
+                        hostAssets.toolPath,
+                        hostAssets.toolAvailable,
+                    )
+                }
             when {
                 path == null && requirement !is EngineAssetRequirement.OptionalSourceFile -> {
                     missing += requirement
@@ -239,33 +270,28 @@ internal class EngineAssetResolver(
     fun engineVersion(engine: TeXEngine): String? {
         val executable = configuration.executables[engine]
         val workingDirectory = effectiveWorkingDirectory()
-        val path = findExecutable(executable, workingDirectory) ?: return null
-        val probeDirectory =
-            if (fileSystem.isWritableDirectory(workingDirectory)) {
-                workingDirectory
-            } else {
-                fileSystem.currentDirectory()
-            }
-        return probeVersion(path, probeDirectory)
+        val probeDirectory = probeDirectoryFor(workingDirectory)
+        return resolveExecutableVersion(executable, workingDirectory, probeDirectory).version
     }
 
     /** Reports whether the asset-inventory tool can be reached. */
     fun isToolAvailable(): Boolean {
         val workingDirectory = effectiveWorkingDirectory()
-        val path = findExecutable(configuration.kpseWhich, workingDirectory) ?: return false
-        val probeDirectory =
-            if (fileSystem.isWritableDirectory(workingDirectory)) {
-                workingDirectory
-            } else {
-                fileSystem.currentDirectory()
-            }
-        return probeVersion(path, probeDirectory) != null
+        val probeDirectory = probeDirectoryFor(workingDirectory)
+        return resolveExecutableVersion(configuration.kpseWhich, workingDirectory, probeDirectory).version != null
     }
 
     private fun effectiveWorkingDirectory(): String {
         val requested = configuration.workingDirectory ?: return fileSystem.currentDirectory()
         return fileSystem.absolutePath(requested)
     }
+
+    private fun probeDirectoryFor(workingDirectory: String): String =
+        if (fileSystem.isWritableDirectory(workingDirectory)) {
+            workingDirectory
+        } else {
+            fileSystem.currentDirectory()
+        }
 
     private fun effectiveDocumentDirectory(
         session: InspectionSession,
@@ -433,6 +459,51 @@ internal class EngineAssetResolver(
             }
         }
 
+    private fun batchFileName(requirement: EngineAssetRequirement): String? =
+        when (requirement) {
+            is EngineAssetRequirement.DocumentClass -> {
+                requirement.name + ".cls"
+            }
+
+            is EngineAssetRequirement.Package -> {
+                requirement.name + ".sty"
+            }
+
+            is EngineAssetRequirement.SourcePackage -> {
+                requirement.name + ".sty"
+            }
+
+            is EngineAssetRequirement.SourceFile -> {
+                requirement.name
+            }
+
+            is EngineAssetRequirement.OptionalSourceFile -> {
+                requirement.name
+            }
+
+            is EngineAssetRequirement.ComponentFile -> {
+                when (requirement.componentKind) {
+                    ComponentKind.PACKAGE -> {
+                        requirement.name + ".sty"
+                    }
+
+                    ComponentKind.CLASS -> {
+                        requirement.name + ".cls"
+                    }
+
+                    ComponentKind.PRODUCT,
+                    ComponentKind.COMPONENT,
+                    -> {
+                        null
+                    }
+                }
+            }
+
+            else -> {
+                null
+            }
+        }
+
     private fun resolveFileRequirement(
         requirement: EngineAssetRequirement,
         toolPath: String,
@@ -528,38 +599,66 @@ internal class EngineAssetResolver(
             }
         }
 
-    private fun findExecutable(
+    private fun resolveExecutableVersion(
         name: String,
         workingDirectory: String,
-    ): String? =
-        executableLookups
-            .getOrCompute(ExecutableLookupKey(name, workingDirectory)) {
-                ResolvedExecutable(
-                    resolveCachedExecutable(
-                        fileSystem = fileSystem,
-                        probeLookup = probeLookup,
-                        name = name,
-                        workingDirectory = workingDirectory,
-                    ),
-                )
-            }.path
-
-    private fun probeVersion(
-        executable: String,
-        workingDirectory: String,
-    ): String? =
-        versionProbes
-            .getOrCompute(VersionProbeKey(executable, workingDirectory)) {
-                val cacheKey = engineProbeKey("version", executable, workingDirectory)
-                val version =
+        probeDirectory: String,
+    ): ResolvedExecutableVersion =
+        executableVersions
+            .getOrCompute(ExecutableVersionKey(name, workingDirectory, probeDirectory)) {
+                val cacheKey =
+                    engineProbeKey(
+                        "executable-version",
+                        name,
+                        workingDirectory,
+                        probeDirectory,
+                    )
+                val cached =
                     probeLookup
                         .load(cacheKey)
-                        ?.takeIf { fileSystem.isExecutableFile(executable) }
-                        ?: probeVersionUncached(executable, workingDirectory)?.also { value ->
-                            probeLookup.store(cacheKey, value, listOf(executable))
+                        ?.let(::decodeExecutableVersion)
+                        ?.takeIf { entry ->
+                            val path = entry.path
+                            val version = entry.version
+                            path != null &&
+                                version != null &&
+                                version.isNotBlank() &&
+                                fileSystem.isExecutableFile(path)
                         }
-                ProbedVersion(version)
-            }.version
+                if (cached != null) {
+                    return@getOrCompute cached
+                }
+                val path = fileSystem.findExecutable(name, workingDirectory)
+                if (path == null) {
+                    return@getOrCompute ResolvedExecutableVersion(null, null)
+                }
+                val version = probeVersionUncached(path, probeDirectory)
+                if (version == null) {
+                    return@getOrCompute ResolvedExecutableVersion(path, null)
+                }
+                probeLookup.store(
+                    key = cacheKey,
+                    value = encodeExecutableVersion(path, version),
+                    files = listOf(path),
+                )
+                ResolvedExecutableVersion(path, version)
+            }
+
+    private fun encodeExecutableVersion(
+        path: String,
+        version: String,
+    ): String = encodeEngineProbeValues(listOf(path, version))
+
+    @Suppress("ReturnCount")
+    private fun decodeExecutableVersion(encoded: String): ResolvedExecutableVersion? {
+        val values = decodeEngineProbeValues(encoded) ?: return null
+        if (values.size != 2) {
+            return null
+        }
+        val path = values[0].takeIf { it.isNotBlank() } ?: return null
+        val version = values[1].takeIf { it.isNotBlank() } ?: return null
+        return ResolvedExecutableVersion(path, version)
+    }
 
     private fun probeVersionUncached(
         executable: String,
@@ -670,6 +769,100 @@ internal class EngineAssetResolver(
                 ResolvedKpsePath(path)
             }.path
 
+    @Suppress("LongMethod", "ReturnCount")
+    private fun resolveFileBatch(
+        fileNames: List<String>,
+        toolPath: String,
+        workingDirectory: String,
+    ): Map<String, String?> {
+        val result = mutableMapOf<String, String?>()
+        val misses = mutableListOf<String>()
+        fileNames.distinct().forEach { fileName ->
+            val arguments = listOf("--format=tex", fileName)
+            val lookupKey = KpseLookupKey(toolPath, workingDirectory, arguments)
+            val memoized = kpseLookups.get(lookupKey)
+            if (memoized != null) {
+                result[fileName] = memoized.path
+                return@forEach
+            }
+            val cacheKey =
+                engineProbeKey(listOf("kpsewhich", toolPath, workingDirectory) + arguments)
+            val cached =
+                probeLookup
+                    .load(cacheKey)
+                    ?.takeIf { resolved ->
+                        fileSystem.isExecutableFile(toolPath) && fileSystem.isReadableFile(resolved)
+                    }
+            if (cached != null) {
+                result[fileName] = cached
+                kpseLookups.put(lookupKey, ResolvedKpsePath(cached))
+            } else {
+                misses += fileName
+            }
+        }
+        if (misses.isEmpty()) {
+            return result
+        }
+        if (misses.size == 1) {
+            val fileName = misses.single()
+            val arguments = listOf("--format=tex", fileName)
+            val resolved = resolveWithKpseWhichUncached(arguments, toolPath, workingDirectory)
+            if (resolved != null) {
+                probeLookup.store(
+                    key = engineProbeKey(listOf("kpsewhich", toolPath, workingDirectory) + arguments),
+                    value = resolved,
+                    files = listOf(toolPath, resolved),
+                )
+            }
+            kpseLookups.put(
+                KpseLookupKey(toolPath, workingDirectory, arguments),
+                ResolvedKpsePath(resolved),
+            )
+            result[fileName] = resolved
+            return result
+        }
+        val processResult =
+            runner.run(
+                ProcessCommand(
+                    arguments = listOf("--format=tex", "--") + misses,
+                    executable = toolPath,
+                    workingDirectory = workingDirectory,
+                    timeout = configuration.timeout,
+                ),
+            )
+        val answers =
+            processResult.standardOutput
+                .lines()
+                .map { line -> line.trimEnd('\r').trim() }
+        misses.forEachIndexed { index, fileName ->
+            val arguments = listOf("--format=tex", fileName)
+            val resolved =
+                answers
+                    .getOrNull(index)
+                    ?.takeIf { path -> path.isNotEmpty() }
+                    ?.let { path ->
+                        val absolute =
+                            fileSystem.absolutePath(
+                                if (isAbsolute(path)) path else joinEnginePath(workingDirectory, path),
+                            )
+                        absolute.takeIf(fileSystem::isReadableFile)
+                    }
+            if (resolved != null) {
+                probeLookup.store(
+                    key = engineProbeKey(listOf("kpsewhich", toolPath, workingDirectory) + arguments),
+                    value = resolved,
+                    files = listOf(toolPath, resolved),
+                )
+            }
+            kpseLookups.put(
+                KpseLookupKey(toolPath, workingDirectory, arguments),
+                ResolvedKpsePath(resolved),
+            )
+            result[fileName] = resolved
+        }
+        return result
+    }
+
     private fun resolveWithKpseWhichUncached(
         arguments: List<String>,
         toolPath: String,
@@ -728,21 +921,14 @@ internal class EngineAssetResolver(
             }
         }
 
-    private data class VersionProbeKey(
-        val executable: String,
-        val workingDirectory: String,
-    )
-
-    private data class ExecutableLookupKey(
+    private data class ExecutableVersionKey(
         val name: String,
         val workingDirectory: String,
+        val probeDirectory: String,
     )
 
-    private data class ResolvedExecutable(
+    private data class ResolvedExecutableVersion(
         val path: String?,
-    )
-
-    private data class ProbedVersion(
         val version: String?,
     )
 

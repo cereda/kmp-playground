@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+* `TreasureMapProbeCache.prepare()`, an opt-in operation that opens the probe database read-write once to create or verify it without writing an entry, clearing, pruning, deleting, or self-healing, and reports failure on locked, corrupt, or I/O-invalid caches.
+* Opt-in engine profiling task `:cartouche-benchmarks:engineProfile` reporting backend phase timings, external process launches, and persistent probe-cache loads, hits, and stores.
+* Expanded CLI benchmark scenarios for `value`, `inspect`, and LaTeX `origin`/`source`, configurable hyperfine warmup/run counts, and a TeX-free JVM regression test proving warm engine availability reuses persisted probes without subprocesses.
+
+### Changed
+
+* Engine executable discovery and `--version` probing now share one validated `executable-version` probe record per executable and invocation directory, reducing persistent probe-cache loads and stores without changing public cache APIs or cache semantics.
+* CLI default cache, backend, presentation, request-loader, and editor-launcher wiring is initialized lazily; `--version` reports the compiled version before constructing the full command graph while help, output, and exit behavior remain unchanged.
+* Native engine file I/O now uses bulk byte-buffer reads and writes instead of boxed per-byte lists, and definition scanning avoids repeated substring copies and builds excerpts only for requested matches, cutting native and JVM source-scanning overhead without changing query results.
+* LaTeX and plain file requirements now share one batched `kpsewhich` process per invocation while preserving per-file probe keys, missing-asset ordering, and negative outcomes; ConTeXt source resolution reuses the already-resolved `kpsewhich` path instead of probing it separately.
+* Parsed source-definition indexes for unchanged files are persisted in the positive probe cache and reused across invocations, with malformed entries rejected and rebuilt; scanner line lookup now uses binary search.
+* Persisted source-definition indexes are bounded to 256 KiB, validated against the current source line count, and rebuilt rather than stored when malformed or oversized; source changes and deletions still invalidate fresh indexes through file stamps.
+* CLI engine invocations prepare a cold probe cache on a background worker, queue probe stores, and drain them on a background writer without overlapping the single-writer claim; the invocation joins preparation and persisting before returning or reporting a failure, without changing commands, output, or exit codes.
+
 ## [0.15.1] - 2026-12-20
 
 ### Fixed

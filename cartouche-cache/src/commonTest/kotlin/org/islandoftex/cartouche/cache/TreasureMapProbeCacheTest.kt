@@ -20,6 +20,8 @@ import org.islandoftex.treasuremap.use
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -302,6 +304,86 @@ class TreasureMapProbeCacheTest {
         assertEquals(1, inspectionCache.clear())
         assertEquals("probe-value", probeCache.load("probe-key", environment))
         assertEquals(1, probeCache.size)
+    }
+
+    @Test
+    fun `prepare creates the cache directory without writing entries`() {
+        val files = SynchronizedFileSystem(FakeFileSystem())
+        writeFile(files, "/bin/tool", "tool")
+        val cache = cache(files)
+
+        assertTrue(cache.prepare())
+        assertNotNull(files.metadataOrNull("/cache".toPath()))
+        assertNull(cache.load("key", environment))
+        assertEquals(0, cache.size)
+    }
+
+    @Test
+    fun `prepare opens an existing populated cache without changing entries`() {
+        val files = SynchronizedFileSystem(FakeFileSystem())
+        writeFile(files, "/bin/tool", "tool")
+        val cache = cache(files)
+        cache.store("key", "value", listOf("/bin/tool"), environment)
+
+        assertTrue(cache.prepare())
+        assertEquals("value", cache.load("key", environment))
+        assertEquals(1, cache.size)
+    }
+
+    @Test
+    fun `prepare reports an unusable cache path`() {
+        val files = SynchronizedFileSystem(FakeFileSystem())
+        writeFile(files, "/cache", "not a database")
+
+        assertFalse(cache(files).prepare())
+        assertEquals(0, cache(files).size)
+    }
+
+    @Test
+    fun `prepare reports a locked cache without removing its data`() {
+        val files = SynchronizedFileSystem(FakeFileSystem())
+        writeFile(files, "/bin/tool", "tool")
+        val cache = cache(files)
+        cache.store("key", "value", listOf("/bin/tool"), environment)
+        val db =
+            runBlocking {
+                treasureMap(Storage.directory(files, "/cache".toPath())) {
+                    openMode = OpenMode.ReadWrite
+                }
+            }
+        try {
+            assertFalse(cache.prepare())
+        } finally {
+            runBlocking { db.close() }
+        }
+
+        assertEquals("value", cache.load("key", environment))
+        assertTrue(cache.prepare())
+    }
+
+    @Test
+    fun `prepare reports a corrupt database without altering its files`() {
+        val files = SynchronizedFileSystem(FakeFileSystem())
+        writeFile(files, "/bin/tool", "tool")
+        val cache = cache(files)
+        cache.store("key", "value", listOf("/bin/tool"), environment)
+        runBlocking {
+            treasureMap(Storage.directory(files, "/cache".toPath())) {
+                openMode = OpenMode.ReadWrite
+            }.use { db -> db.flush() }
+        }
+        val table = files.listRecursively("/cache".toPath()).single { path -> path.name.endsWith(".sst") }
+        val manifest = "/cache/MANIFEST".toPath()
+        val manifestBefore = files.read(manifest) { readByteArray() }.toList()
+        val corrupted =
+            files.read(table) { readByteArray() }.also { bytes ->
+                bytes[bytes.lastIndex] = (bytes.last().toInt() xor 0x55).toByte()
+            }
+        files.write(table) { write(corrupted) }
+
+        assertFalse(cache.prepare())
+        assertEquals(corrupted.toList(), files.read(table) { readByteArray() }.toList())
+        assertEquals(manifestBefore, files.read(manifest) { readByteArray() }.toList())
     }
 
     @Test

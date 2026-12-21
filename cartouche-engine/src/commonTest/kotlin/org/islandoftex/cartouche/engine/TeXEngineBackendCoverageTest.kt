@@ -69,7 +69,11 @@ class TeXEngineBackendCoverageTest {
         val query = engineQuery("section", QueryKind.MEANING)
 
         assertIs<QueryResult.Meaning>(first.execute(session, query))
-        assertTrue(cache.stores.any { store -> store.value.startsWith("version ") })
+        assertTrue(
+            cache.stores.any { store ->
+                store.key.contains("executable-version") && store.value.contains("version ")
+            },
+        )
         val versionCommands = runner.commands.count { command -> command.arguments == listOf("--version") }
         val probeCommands = runner.commands.size
         val second =

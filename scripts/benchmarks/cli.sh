@@ -16,8 +16,13 @@ fi
 cli=$1
 output=${2:-}
 working_directory=${3:-.}
+warmup=${CARTOUCHE_BENCH_WARMUP:-2}
+runs=${CARTOUCHE_BENCH_RUNS:-5}
 cache_home="${working_directory}/.cartouche-cli-bench-cache-home"
 parallel_cache_home="${working_directory}/.cartouche-cli-bench-parallel-cache-home"
+value_cache_home="${working_directory}/.cartouche-cli-bench-value-cache-home"
+inspect_cache_home="${working_directory}/.cartouche-cli-bench-inspect-cache-home"
+latex_cache_home="${working_directory}/.cartouche-cli-bench-latex-cache-home"
 
 if [ -n "$output" ]; then
     mkdir -p "$(dirname "$output")"
@@ -30,9 +35,9 @@ run_hyperfine() {
     shift
     echo "== ${name} =="
     if [ -n "$output" ]; then
-        hyperfine --warmup 2 --runs 5 --export-json "${output%.json}-${name}.json" "$@"
+        hyperfine --warmup "$warmup" --runs "$runs" --export-json "${output%.json}-${name}.json" "$@"
     else
-        hyperfine --warmup 2 --runs 5 "$@"
+        hyperfine --warmup "$warmup" --runs "$runs" "$@"
     fi
 }
 
@@ -54,3 +59,22 @@ run_hyperfine parallel \
     "env XDG_CACHE_HOME='$parallel_cache_home' $cli --backend engine --jobs 1 meaning --target plain --engine pdf noindent parindent textwidth hsize" \
     "env XDG_CACHE_HOME='$parallel_cache_home' $cli --backend engine --jobs 2 meaning --target plain --engine pdf noindent parindent textwidth hsize" \
     "env XDG_CACHE_HOME='$parallel_cache_home' $cli --backend engine --jobs 4 meaning --target plain --engine pdf noindent parindent textwidth hsize"
+
+rm -rf "$value_cache_home"
+run_hyperfine engine-value-cold \
+    --prepare "rm -rf '$value_cache_home'" \
+    "env XDG_CACHE_HOME='$value_cache_home' $cli --backend engine value --target plain --engine pdf hsize"
+
+# Inspect intentionally reports partial semantic failures for non-value control
+# sequences; --ignore-failure keeps measuring the complete cold inspection.
+rm -rf "$inspect_cache_home"
+run_hyperfine engine-inspect-cold \
+    --ignore-failure \
+    --prepare "rm -rf '$inspect_cache_home'" \
+    "env XDG_CACHE_HOME='$inspect_cache_home' $cli --backend engine inspect --target latex --engine pdf section"
+
+rm -rf "$latex_cache_home"
+run_hyperfine engine-latex-origin-source \
+    --prepare "rm -rf '$latex_cache_home'" \
+    "env XDG_CACHE_HOME='$latex_cache_home' $cli --backend engine origin --target latex --engine pdf section" \
+    "env XDG_CACHE_HOME='$latex_cache_home' $cli --backend engine source --target latex --engine pdf section"

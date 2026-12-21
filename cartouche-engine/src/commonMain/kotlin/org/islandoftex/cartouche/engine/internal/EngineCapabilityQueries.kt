@@ -22,12 +22,14 @@ import org.islandoftex.cartouche.QueryResult
 import org.islandoftex.cartouche.SourceExcerpt
 import org.islandoftex.cartouche.SourceLocation
 import org.islandoftex.cartouche.TeXTarget
+import org.islandoftex.cartouche.engine.EngineProbeCache
 
 /** Executes environment, PGF-key, catalog, and component-metadata queries. */
 internal class EngineCapabilityQueries(
     private val runner: EngineInspectionRunner,
     private val controlSequences: EngineControlSequenceQueries,
     private val fileSystem: EngineFileSystem,
+    private val probeCache: EngineProbeCache? = null,
 ) {
     /** Executes one capability query. */
     fun execute(
@@ -222,6 +224,7 @@ internal class EngineCapabilityQueries(
                     EngineSourceLocator(
                         fileSystem,
                         resolution.workingDirectory,
+                        probeCache,
                     ).recorderInputPaths(execution.recorderPath)
                 val contextLoadedSources =
                     if (session.target is TeXTarget.Context) {
@@ -240,7 +243,7 @@ internal class EngineCapabilityQueries(
                         documentPath = execution.documentPath,
                         contextDefinitions =
                             if (query.scope == DefinitionCatalogScope.SESSION) {
-                                EngineDefinitionScanner(fileSystem).scanText(
+                                EngineDefinitionScanner(fileSystem, probeCache).scanText(
                                     text = execution.document.text,
                                     path = execution.documentPath,
                                     ranges = execution.document.contextRanges,
@@ -267,7 +270,7 @@ internal class EngineCapabilityQueries(
                 inventory.recorderInputs,
                 inventory.documentPath,
             )
-        val scanner = EngineDefinitionScanner(fileSystem)
+        val scanner = EngineDefinitionScanner(fileSystem, probeCache)
         val definitions =
             (
                 paths.flatMap { path -> scanner.scan(path) } +

@@ -38,11 +38,16 @@ internal class FacadeInspectionExecutor(
     constructor(runnerFactory: () -> ProcessRunner) : this(runnerFactory, null)
 
     private val facades = mutableMapOf<BackendChoice, Cartouche>()
+    private val probeCaches = mutableListOf<WarmingProbeCache>()
 
     private fun facade(backend: BackendChoice): Cartouche =
         facades.getOrPut(backend) {
-            createCartouche(backend, runnerFactory(), cacheDirectory)
+            createCartouche(backend, runnerFactory(), cacheDirectory) { cache -> probeCaches += cache }
         }
+
+    private fun flushProbes() {
+        probeCaches.forEach(WarmingProbeCache::flush)
+    }
 
     override fun ensureAvailable(backend: BackendChoice) {
         try {
@@ -53,17 +58,22 @@ internal class FacadeInspectionExecutor(
                 )
             }
         } catch (unavailable: ProcessUnavailableException) {
+            flushProbes()
             throw CliFailureException(
                 ExitCode.MISSING_ASSET,
                 "The ${backend.cliName} backend command could not be started.",
                 unavailable,
             )
         } catch (process: ProcessException) {
+            flushProbes()
             throw CliFailureException(
                 ExitCode.TOOL_FAILURE,
                 "The ${backend.cliName} backend process failed.",
                 process,
             )
+        } catch (failure: CliFailureException) {
+            flushProbes()
+            throw failure
         }
     }
 
@@ -80,23 +90,27 @@ internal class FacadeInspectionExecutor(
                 facade(request.backend)
             }
         }
-        return runBlocking {
-            val results =
-                requests.map { request ->
-                    MutableList<QueryResult?>(request.queries.size) { null }
+        return try {
+            runBlocking {
+                val results =
+                    requests.map { request ->
+                        MutableList<QueryResult?>(request.queries.size) { null }
+                    }
+                val memo = InvocationQueryMemo(this)
+                if (jobs == 1) {
+                    executeSequentially(requests, localFacades, memo, results)
+                } else {
+                    executeInParallel(requests, localFacades, memo, results, jobs)
                 }
-            val memo = InvocationQueryMemo(this)
-            if (jobs == 1) {
-                executeSequentially(requests, localFacades, memo, results)
-            } else {
-                executeInParallel(requests, localFacades, memo, results, jobs)
+                requests.mapIndexed { index, request ->
+                    QueryReport(
+                        session = request.session,
+                        results = results[index].map { result -> requireNotNull(result) },
+                    )
+                }
             }
-            requests.mapIndexed { index, request ->
-                QueryReport(
-                    session = request.session,
-                    results = results[index].map { result -> requireNotNull(result) },
-                )
-            }
+        } finally {
+            flushProbes()
         }
     }
 
@@ -214,6 +228,8 @@ internal class FacadeInspectionExecutor(
                 "The ${backend.cliName} backend process failed.",
                 process,
             )
+        } finally {
+            flushProbes()
         }
 
     private data class QueryTask(
@@ -228,6 +244,7 @@ internal fun createCartouche(
     backend: BackendChoice,
     runner: ProcessRunner,
     cacheDirectory: String? = null,
+    onProbeCache: (WarmingProbeCache) -> Unit = {},
 ): Cartouche {
     val usableCacheDirectory = cacheDirectory?.takeIf { path -> path.isNotBlank() }
     val delegated: InspectionBackend =
@@ -242,7 +259,9 @@ internal fun createCartouche(
                 if (probeCache == null) {
                     TeXEngineBackend(runner)
                 } else {
-                    TeXEngineBackend(runner, probeCache)
+                    val warming = WarmingProbeCache(probeCache)
+                    onProbeCache(warming)
+                    TeXEngineBackend(runner, warming)
                 }
             }
         }
