@@ -37,6 +37,7 @@ import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class RenderingTest {
@@ -689,6 +690,22 @@ class RenderingTest {
         )
         assertContains(renderCacheStatusJson(available), "\"directory\":\"/cache\"")
         assertContains(renderCacheActionJson("clear", available, "cleared", 2), "\"directory\":\"/cache\"")
+    }
+
+    @Test
+    fun `cache byte sizes stay raw below threshold and append decimal units above`() {
+        assertEquals("0", cacheByteSizeText(0))
+        assertEquals("9999", cacheByteSizeText(9_999))
+        assertEquals("10000 (10.00 KB)", cacheByteSizeText(10_000))
+        assertEquals("1200000 (1.20 MB)", cacheByteSizeText(1_200_000))
+        assertEquals("5746474 (5.75 MB)", cacheByteSizeText(5_746_474))
+        assertEquals("3200000000 (3.20 GB)", cacheByteSizeText(3_200_000_000))
+        assertEquals(
+            "2000000000000000000 (2000.00 PB)",
+            cacheByteSizeText(2_000_000_000_000_000_000L),
+        )
+        assertNull(humanByteSize(9_999))
+        assertEquals("10.00 KB", humanByteSize(10_000))
     }
 
     @Test

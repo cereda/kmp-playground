@@ -525,7 +525,10 @@ suppressed for JSON output; animated progress cleans up like inspection
 progress.
 
 - `status` reports `directory`, `available`, `entries` (both collections),
-  `bytes` (the shared root disk size), and `schema`.
+  `bytes` (the shared root disk size), and `schema`. In text mode, disk sizes
+  of 10,000 bytes or more append a decimal human-readable form with two
+  decimals, such as `bytes: 5746474 (5.75 MB)`; smaller sizes, and the JSON
+  `bytes` field, keep the raw number.
 - `clear` removes every persisted entry from both collections and reports
   `directory`, `available`, and `cleared` (the total number removed).
 - `prune` removes entries from both collections whose schema/key/payload is

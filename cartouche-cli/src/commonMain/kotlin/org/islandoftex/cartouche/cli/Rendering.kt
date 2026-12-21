@@ -415,9 +415,40 @@ internal fun cacheStatusTextRows(status: CacheStatus): List<Pair<String, String>
         "directory" to (status.directory ?: "<unavailable>"),
         "available" to status.available.toString(),
         "entries" to status.entries.toString(),
-        "bytes" to status.bytes.toString(),
+        "bytes" to cacheByteSizeText(status.bytes),
         "schema" to status.schema.toString(),
     )
+
+internal fun cacheByteSizeText(bytes: Long): String {
+    val human = humanByteSize(bytes) ?: return bytes.toString()
+    return "$bytes ($human)"
+}
+
+internal fun humanByteSize(bytes: Long): String? {
+    if (bytes < CACHE_BYTE_SIZE_THRESHOLD) {
+        return null
+    }
+    var value = bytes / CACHE_BYTE_UNIT_STEP
+    var unit = 0
+    while (value >= CACHE_BYTE_UNIT_STEP && unit < CACHE_BYTE_UNITS.lastIndex) {
+        value /= CACHE_BYTE_UNIT_STEP
+        unit += 1
+    }
+    val hundredths = (value * CACHE_BYTE_FRACTION_SCALE + CACHE_BYTE_ROUNDING).toLong()
+    val fraction =
+        (hundredths % CACHE_BYTE_FRACTION_SCALE_LONG)
+            .toString()
+            .padStart(CACHE_BYTE_FRACTION_DIGITS, '0')
+    return "${hundredths / CACHE_BYTE_FRACTION_SCALE_LONG}.$fraction ${CACHE_BYTE_UNITS[unit]}"
+}
+
+private const val CACHE_BYTE_SIZE_THRESHOLD: Long = 10_000L
+private const val CACHE_BYTE_UNIT_STEP: Double = 1_000.0
+private const val CACHE_BYTE_FRACTION_SCALE: Double = 100.0
+private const val CACHE_BYTE_FRACTION_SCALE_LONG: Long = 100L
+private const val CACHE_BYTE_ROUNDING: Double = 0.5
+private const val CACHE_BYTE_FRACTION_DIGITS: Int = 2
+private val CACHE_BYTE_UNITS: List<String> = listOf("KB", "MB", "GB", "TB", "PB")
 
 internal fun cacheActionResultTextRows(
     status: CacheStatus,

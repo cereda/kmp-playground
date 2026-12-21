@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 * This is a breaking change: `FactResult.NotApplicable` is added to the public result model, and `inspect` reports a defined control sequence without a value as a not-applicable value fact and succeeds with exit code `0`, while a direct `value` query remains a `NOT_FOUND` failure with exit code `1`; text output uses `not applicable (MESSAGE)`, JSON adds status `not-applicable`, cache encoding adds a fact tag, and the cache key and TreasureMap schema markers are bumped so stale cached inspect answers are invalidated.
 * `cache status`, `cache clear`, and `cache prune` now resolve the configured default cache directory instead of treating the provider-backed default cache as unavailable.
+* `cache status` text output now appends a decimal human-readable disk size above 10,000 bytes, such as `bytes: 5746474 (5.75 MB)`, while JSON keeps the raw byte count.
 * Path-aware interactive wrapping prefers `/` and `\` break points and keeps `file:line` together when it fits, while preserving continuation markers and structured panel/table wrapping.
 
 ## [0.19.0] - 2026-12-21
