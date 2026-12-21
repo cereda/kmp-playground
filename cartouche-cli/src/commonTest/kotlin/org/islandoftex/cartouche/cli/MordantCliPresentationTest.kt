@@ -491,7 +491,7 @@ class MordantCliPresentationTest {
                 "Inspecting 2 queries...",
                 options(progress = progress, animation = animation, unicode = unicode),
             ) {
-                runBlocking { delay(35) }
+                runBlocking { delay(250) }
                 "value"
             }
 
