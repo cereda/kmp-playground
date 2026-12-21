@@ -84,7 +84,13 @@ internal class MordantCliPresentation(
 
             !richContent(options) -> {
                 val arrow = glyphsFor(options).arrow
-                renderText(renderTextResults(results, arrow), options)
+                val wrapWidth =
+                    if (options.wrap == WrapPolicy.ALWAYS) {
+                        presentationWidth(options)
+                    } else {
+                        null
+                    }
+                renderText(renderTextResults(results, arrow, wrapWidth), options)
             }
 
             else -> {
@@ -144,8 +150,14 @@ internal class MordantCliPresentation(
     private fun richRenderer(options: ResolvedGlobalOptions): MordantRichRenderer {
         val glyphs = glyphsFor(options)
         val theme = MordantTheme(colorTerminal(options.color), glyphs, colorEnabled(options.color))
-        return MordantRichRenderer(theme, glyphs)
+        return MordantRichRenderer(theme, glyphs, wrapSimpleResults = options.wrap != WrapPolicy.NEVER)
     }
+
+    private fun presentationWidth(options: ResolvedGlobalOptions): Int =
+        colorTerminal(options.color)
+            .size.width
+            .coerceAtMost(MordantTheme.MAX_CONTENT_WIDTH)
+            .coerceAtLeast(MordantTheme.MIN_CONTENT_WIDTH)
 
     private fun glyphsFor(options: ResolvedGlobalOptions): TerminalGlyphs =
         TerminalGlyphs.forUnicode(

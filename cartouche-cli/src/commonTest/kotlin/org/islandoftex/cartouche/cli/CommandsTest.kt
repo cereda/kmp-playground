@@ -69,6 +69,7 @@ class CommandsTest {
         assertContains(result.stdout, "--progress")
         assertContains(result.stdout, "--animation")
         assertContains(result.stdout, "--unicode")
+        assertContains(result.stdout, "--wrap")
         val subcommandHelp = testCli("meaning --help")
         subcommandHelp.requireStatus(0)
         assertContains(subcommandHelp.stdout, "--temporary-directory")
@@ -114,9 +115,11 @@ class CommandsTest {
             "--progress maybe meaning foo",
             "--animation maybe meaning foo",
             "--unicode maybe meaning foo",
+            "--wrap maybe meaning foo",
             "--progress always --progress never meaning foo",
             "--animation never --animation always meaning foo",
             "--unicode never --unicode always meaning foo",
+            "--wrap never --wrap always meaning foo",
             "--jobs 0 meaning foo",
             "--jobs -1 meaning foo",
             "--jobs nope meaning foo",
@@ -151,6 +154,33 @@ class CommandsTest {
             presentation = after,
         ).requireStatus(0)
         assertEquals(UnicodePolicy.ALWAYS, after.resultOptions.single().unicode)
+    }
+
+    @Test
+    fun `wrap policy flows through global options`() {
+        val never = RecordingPresentation()
+        testCli(
+            "--wrap never meaning foo",
+            executor = RecordingExecutor(),
+            presentation = never,
+        ).requireStatus(0)
+        assertEquals(WrapPolicy.NEVER, never.resultOptions.single().wrap)
+
+        val always = RecordingPresentation()
+        testCli(
+            "meaning foo --wrap always",
+            executor = RecordingExecutor(),
+            presentation = always,
+        ).requireStatus(0)
+        assertEquals(WrapPolicy.ALWAYS, always.resultOptions.single().wrap)
+
+        val byDefault = RecordingPresentation()
+        testCli(
+            "meaning foo",
+            executor = RecordingExecutor(),
+            presentation = byDefault,
+        ).requireStatus(0)
+        assertEquals(WrapPolicy.AUTO, byDefault.resultOptions.single().wrap)
     }
 
     @Test
@@ -331,6 +361,7 @@ class CommandsTest {
             assertContains(result.stdout, "progress")
             assertContains(result.stdout, "animation")
             assertContains(result.stdout, "unicode")
+            assertContains(result.stdout, "wrap")
             assertTrue(result.stdout.isNotBlank())
             assertTrue(executor.requests.isEmpty())
             assertTrue(presentation.progressMessages.isEmpty())

@@ -58,6 +58,26 @@ internal object TerminalText {
         }
     }
 
+    /** Prepends [prefix] and wraps [payload] with continuation lines aligned under it. */
+    fun wrapWithHangingIndent(
+        prefix: String,
+        payload: String,
+        width: Int,
+    ): String {
+        val indent = visibleWidth(prefix)
+        val available = (width - indent).coerceAtLeast(1)
+        val lines = wrap(payload, available)
+        return buildString {
+            append(prefix)
+            append(lines.first())
+            lines.drop(1).forEach { line ->
+                append('\n')
+                append(" ".repeat(indent))
+                append(line)
+            }
+        }
+    }
+
     private data class Glyph(
         val prefix: String,
         val char: Char,

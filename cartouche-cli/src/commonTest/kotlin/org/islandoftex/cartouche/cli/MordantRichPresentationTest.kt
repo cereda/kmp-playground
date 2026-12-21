@@ -864,6 +864,58 @@ class MordantRichPresentationTest {
     }
 
     @Test
+    fun `interactive simple results wrap with hanging indentation by default`() {
+        val payload = (1..8).joinToString(" ") { index -> "segment$index" }
+        val meaning =
+            QueryResult.Meaning(
+                Query.Meaning(ControlSequence("foo")),
+                payload,
+            )
+        val renderedMeaning =
+            presentation(interactiveRecorder(width = 40))
+                .renderResults(listOf(meaning), options(color = ColorPolicy.NEVER))
+        val meaningLines = renderedMeaning.lines()
+        assertTrue(meaningLines.size > 1)
+        assertTrue(meaningLines.all { line -> line.length <= 40 }, "lines=$meaningLines")
+        assertTrue(meaningLines.drop(1).all { line -> line.startsWith(" ".repeat(16)) }, "lines=$meaningLines")
+        assertContains(renderedMeaning, "segment8")
+
+        val value = QueryResult.Value(Query.Value(ControlSequence("hsize")), payload)
+        val renderedValue =
+            presentation(interactiveRecorder(width = 40))
+                .renderResults(listOf(value), options(color = ColorPolicy.NEVER))
+        val valueLines = renderedValue.lines()
+        assertTrue(valueLines.size > 1)
+        assertTrue(valueLines.drop(1).all { line -> line.startsWith(" ".repeat(7)) }, "lines=$valueLines")
+        assertContains(renderedValue, "segment8")
+
+        val origin =
+            QueryResult.Origin(
+                Query.Origin(ControlSequence("section")),
+                DefinitionOrigin("article.cls", "/tex/latex/base/".repeat(4) + "article.cls"),
+            )
+        val renderedOrigin =
+            presentation(interactiveRecorder(width = 40))
+                .renderResults(listOf(origin), options(color = ColorPolicy.NEVER))
+        val originLines = renderedOrigin.lines()
+        assertTrue(originLines.size > 1)
+        assertTrue(originLines.drop(1).all { line -> line.startsWith(" ".repeat(8)) }, "lines=$originLines")
+        assertContains(renderedOrigin, "article.cls")
+    }
+
+    @Test
+    fun `wrap never keeps simple results on one line`() {
+        val payload = (1..8).joinToString(" ") { index -> "segment$index" }
+        val meaning = QueryResult.Meaning(Query.Meaning(ControlSequence("foo")), payload)
+        val rendered =
+            presentation(interactiveRecorder(width = 40))
+                .renderResults(listOf(meaning), options(color = ColorPolicy.NEVER, wrap = WrapPolicy.NEVER))
+
+        assertEquals("meaning: \\foo → $payload", stripAnsi(rendered))
+        assertEquals(1, rendered.lines().size)
+    }
+
+    @Test
     fun `meaning and value payloads keep plain text when colour is enabled`() {
         val meaning =
             QueryResult.Meaning(
@@ -987,16 +1039,19 @@ class MordantRichPresentationTest {
             streamsAdapted = streamsAdapted,
         )
 
+    @Suppress("LongParameterList")
     private fun options(
         output: OutputFormat = OutputFormat.TEXT,
         color: ColorPolicy = ColorPolicy.AUTO,
         unicode: UnicodePolicy = UnicodePolicy.AUTO,
+        wrap: WrapPolicy = WrapPolicy.AUTO,
     ): ResolvedGlobalOptions =
         ResolvedGlobalOptions(
             backend = BackendChoice.TEXDEF,
             output = output,
             color = color,
             unicode = unicode,
+            wrap = wrap,
             jobs = 1,
         )
 

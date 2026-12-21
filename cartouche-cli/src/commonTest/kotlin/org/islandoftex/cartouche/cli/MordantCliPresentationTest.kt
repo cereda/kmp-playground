@@ -5,6 +5,9 @@ import com.github.ajalt.mordant.rendering.AnsiLevel
 import com.github.ajalt.mordant.terminal.TerminalRecorder
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import org.islandoftex.cartouche.ControlSequence
+import org.islandoftex.cartouche.Query
+import org.islandoftex.cartouche.QueryResult
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
@@ -74,6 +77,45 @@ class MordantCliPresentationTest {
             text,
             presentation(pipeRecorder()).renderText(text, options(color = ColorPolicy.AUTO)),
         )
+    }
+
+    @Test
+    fun `wrap policy controls simple-result wrapping in piped text`() {
+        val payload = (1..12).joinToString(" ") { index -> "token$index" }
+        val result = QueryResult.Meaning(Query.Meaning(ControlSequence("foo")), payload)
+        val presentation = presentation(pipeRecorder())
+
+        val auto =
+            presentation.renderResults(
+                listOf(result),
+                options(color = ColorPolicy.NEVER, unicode = UnicodePolicy.NEVER, wrap = WrapPolicy.AUTO),
+            )
+        assertEquals("meaning: \\foo -> $payload", auto)
+
+        val always =
+            presentation.renderResults(
+                listOf(result),
+                options(color = ColorPolicy.NEVER, unicode = UnicodePolicy.NEVER, wrap = WrapPolicy.ALWAYS),
+            )
+        val lines = always.lines()
+        assertTrue(lines.size > 1)
+        assertTrue(lines.all { line -> line.length <= 80 }, "lines=$lines")
+        assertTrue(lines.drop(1).all { line -> line.startsWith(" ".repeat(17)) }, "lines=$lines")
+        assertContains(always, "token12")
+
+        val never =
+            presentation.renderResults(
+                listOf(result),
+                options(color = ColorPolicy.NEVER, unicode = UnicodePolicy.NEVER, wrap = WrapPolicy.NEVER),
+            )
+        assertEquals("meaning: \\foo -> $payload", never)
+
+        val json =
+            presentation.renderResults(
+                listOf(result),
+                options(output = OutputFormat.JSON, color = ColorPolicy.ALWAYS, wrap = WrapPolicy.ALWAYS),
+            )
+        assertEquals("meaning: \\foo -> $payload", stripAnsi(json))
     }
 
     @Test
@@ -432,12 +474,14 @@ class MordantCliPresentationTest {
             streamsAdapted = streamsAdapted,
         )
 
+    @Suppress("LongParameterList")
     private fun options(
         output: OutputFormat = OutputFormat.TEXT,
         color: ColorPolicy = ColorPolicy.AUTO,
         progress: ProgressPolicy = ProgressPolicy.AUTO,
         animation: AnimationPolicy = AnimationPolicy.AUTO,
         unicode: UnicodePolicy = UnicodePolicy.AUTO,
+        wrap: WrapPolicy = WrapPolicy.AUTO,
     ): ResolvedGlobalOptions =
         ResolvedGlobalOptions(
             backend = BackendChoice.TEXDEF,
@@ -446,6 +490,7 @@ class MordantCliPresentationTest {
             progress = progress,
             animation = animation,
             unicode = unicode,
+            wrap = wrap,
             jobs = 1,
         )
 

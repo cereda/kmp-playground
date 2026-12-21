@@ -78,6 +78,7 @@ These flags apply to the whole invocation:
 --progress auto|always|never Progress policy on stderr; default: auto
 --animation auto|always|never Progress animation policy; default: auto
 --unicode auto|always|never Unicode glyph policy; default: auto
+--wrap auto|always|never    Simple-result wrapping policy; default: auto
 --jobs N                    Maximum concurrent inspections; default: 1
 --help                      Command-specific help
 --version                   CLI version only
@@ -124,6 +125,12 @@ encoding from the POSIX locale (`LC_ALL`, `LC_CTYPE`, `LANG`) or the Windows
 console code page and degrade to ASCII when it cannot carry the vocabulary.
 `always` forces Unicode glyphs, and `never` forces the ASCII fallback.
 
+`--wrap` controls hanging-indent wrapping of long simple-result lines
+(`meaning`, `value`, and `origin`) in text mode. `auto` wraps only interactive
+rich text; `always` wraps text output even in a pipe; `never` keeps each simple
+result on one logical line. Panels and ruled tables keep their structured
+wrapping, and JSON is never wrapped.
+
 | Purpose | Unicode | ASCII fallback |
 |---|---|---|
 | Meaning separator arrow | `→` | `->` |
@@ -154,7 +161,8 @@ text keeps its stable script form and JSON keeps its versioned schema:
 - Multi-result batches add a subtle heading line for simple results.
 - `meaning` renders the result separator as `→` when Unicode is available
   (accent-coloured when colour is enabled); literal `->` text inside meanings
-  and source excerpts is never rewritten.
+  and source excerpts is never rewritten. Long simple results use hanging
+  indentation under the `--wrap` policy.
 - Interactive failures render once inside their result panels on `stdout`,
   with red failure panels for whole-query failures; no duplicate diagnostic
   panel is written to `stderr`. Non-interactive text keeps `failure (kind): message`
@@ -522,7 +530,7 @@ query flags; `--backend` is also not combined with a request document because
 each plan selects its backend explicitly. Passing `--backend` or any common
 inspection-session flag (such as `--package` or `--context`) to `request` is a
 usage error. Global flags such as `--output`, `--color`, `--progress`,
-`--animation`, `--unicode`, and `--jobs` still apply. The default persistent
+`--animation`, `--unicode`, `--wrap`, and `--jobs` still apply. The default persistent
 cache still applies to plans. The file is decoded as strict UTF-8; invalid UTF-8
 is a request-document usage error with exit code `2`.
 

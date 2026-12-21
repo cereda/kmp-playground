@@ -145,11 +145,13 @@ class OptionsTest {
         assertEquals("always", ProgressPolicy.fromCliName("ALWAYS")?.name?.lowercase())
         assertEquals("auto", AnimationPolicy.fromCliName("auto")?.name?.lowercase())
         assertEquals("never", UnicodePolicy.fromCliName("NEVER")?.name?.lowercase())
+        assertEquals("always", WrapPolicy.fromCliName("ALWAYS")?.name?.lowercase())
         assertEquals(null, BackendChoice.fromCliName("missing"))
         assertEquals(null, OutputFormat.fromCliName("missing"))
         assertEquals(null, ColorPolicy.fromCliName("missing"))
         assertEquals(null, ProgressPolicy.fromCliName("missing"))
         assertEquals(null, AnimationPolicy.fromCliName("missing"))
         assertEquals(null, UnicodePolicy.fromCliName("missing"))
+        assertEquals(null, WrapPolicy.fromCliName("missing"))
     }
 }

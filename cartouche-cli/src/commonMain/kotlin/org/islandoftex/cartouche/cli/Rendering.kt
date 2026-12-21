@@ -56,23 +56,69 @@ private fun renderText(plans: List<ExecutedPlan>): String = renderTextResults(pl
 internal fun renderTextResults(
     results: List<QueryResult>,
     meaningSeparator: String = "->",
-): String = results.map { result -> renderTextResult(result, meaningSeparator) }.joinToString("\n\n")
+    wrapWidth: Int? = null,
+): String = results.map { result -> renderTextResult(result, meaningSeparator, wrapWidth) }.joinToString("\n\n")
 
 private fun renderTextResult(
     result: QueryResult,
     meaningSeparator: String,
+    wrapWidth: Int?,
 ): String =
     when (result) {
-        is QueryResult.Meaning -> "meaning: ${result.query.controlSequence} $meaningSeparator ${result.text}"
-        is QueryResult.Value -> "value: ${result.text}"
-        is QueryResult.Origin -> "origin: ${result.origin.path}"
-        is QueryResult.Source -> renderSource("source", result.excerpt)
-        is QueryResult.Inspect -> renderInspect(result)
-        is QueryResult.EnvironmentEndpoints -> renderEnvironment(result)
-        is QueryResult.PGFKey -> renderPgfKey(result)
-        is QueryResult.DefinitionCatalog -> renderCatalog(result)
-        is QueryResult.ComponentMetadata -> renderMetadata(result)
-        is QueryResult.Failure -> renderDiagnostic(result.diagnostic, "failure")
+        is QueryResult.Meaning -> {
+            renderSimpleTextLine(
+                "meaning: ${result.query.controlSequence} $meaningSeparator ",
+                result.text,
+                wrapWidth,
+            )
+        }
+
+        is QueryResult.Value -> {
+            renderSimpleTextLine("value: ", result.text, wrapWidth)
+        }
+
+        is QueryResult.Origin -> {
+            renderSimpleTextLine("origin: ", result.origin.path, wrapWidth)
+        }
+
+        is QueryResult.Source -> {
+            renderSource("source", result.excerpt)
+        }
+
+        is QueryResult.Inspect -> {
+            renderInspect(result)
+        }
+
+        is QueryResult.EnvironmentEndpoints -> {
+            renderEnvironment(result)
+        }
+
+        is QueryResult.PGFKey -> {
+            renderPgfKey(result)
+        }
+
+        is QueryResult.DefinitionCatalog -> {
+            renderCatalog(result)
+        }
+
+        is QueryResult.ComponentMetadata -> {
+            renderMetadata(result)
+        }
+
+        is QueryResult.Failure -> {
+            renderDiagnostic(result.diagnostic, "failure")
+        }
+    }
+
+private fun renderSimpleTextLine(
+    prefix: String,
+    payload: String,
+    wrapWidth: Int?,
+): String =
+    if (wrapWidth == null) {
+        "$prefix$payload"
+    } else {
+        TerminalText.wrapWithHangingIndent(prefix, payload, wrapWidth)
     }
 
 private fun renderInspect(result: QueryResult.Inspect): String =

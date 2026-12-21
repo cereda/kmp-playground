@@ -131,6 +131,12 @@ internal class CliGlobalOptions :
         metavar = "POLICY",
     ).multiple()
 
+    private val wrapValues by option(
+        "--wrap",
+        help = "Controls simple-result wrapping: auto, always, or never.",
+        metavar = "POLICY",
+    ).multiple()
+
     private val jobsValues by option(
         "--jobs",
         help = "Sets the maximum number of concurrent inspections; default: 1.",
@@ -146,6 +152,7 @@ internal class CliGlobalOptions :
             progressValues.isNotEmpty() ||
             animationValues.isNotEmpty() ||
             unicodeValues.isNotEmpty() ||
+            wrapValues.isNotEmpty() ||
             jobsValues.isNotEmpty()
 
     fun resolve(fallback: CliGlobalOptions): ResolvedGlobalOptions {
@@ -177,6 +184,7 @@ internal class CliGlobalOptions :
             progress = resolveProgress(fallback),
             animation = resolveAnimation(fallback),
             unicode = resolveUnicode(fallback),
+            wrap = resolveWrap(fallback),
             jobs = resolveJobs(fallback),
         )
     }
@@ -211,6 +219,17 @@ internal class CliGlobalOptions :
         return UnicodePolicy.fromCliName(unicodeName)
             ?: usageError(
                 "Invalid value for --unicode: '$unicodeName'. Expected one of: always, auto, never.",
+            )
+    }
+
+    private fun resolveWrap(fallback: CliGlobalOptions): WrapPolicy {
+        val wrapName =
+            wrapValues.singleOptionOrNull("--wrap")
+                ?: fallback.wrapValues.singleOptionOrNull("--wrap")
+                ?: "auto"
+        return WrapPolicy.fromCliName(wrapName)
+            ?: usageError(
+                "Invalid value for --wrap: '$wrapName'. Expected one of: always, auto, never.",
             )
     }
 

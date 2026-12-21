@@ -65,7 +65,12 @@ internal object PlainCliPresentation : CliPresentation {
     override fun renderResults(
         results: List<QueryResult>,
         options: ResolvedGlobalOptions,
-    ): String = renderTextResults(results)
+    ): String =
+        if (options.wrap == WrapPolicy.ALWAYS) {
+            renderTextResults(results, wrapWidth = MordantTheme.MAX_CONTENT_WIDTH)
+        } else {
+            renderTextResults(results)
+        }
 
     override fun renderDiagnostics(
         diagnostics: List<InspectionDiagnostic>,

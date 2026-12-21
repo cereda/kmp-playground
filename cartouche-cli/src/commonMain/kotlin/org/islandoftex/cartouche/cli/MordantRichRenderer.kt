@@ -21,6 +21,7 @@ import org.islandoftex.cartouche.SourceExcerpt
 internal class MordantRichRenderer(
     private val theme: MordantTheme,
     private val glyphs: TerminalGlyphs,
+    private val wrapSimpleResults: Boolean,
 ) {
     /** Renders all result blocks with subtle headings for multi-result batches. */
     fun renderResults(results: List<QueryResult>): String {
@@ -76,8 +77,8 @@ internal class MordantRichRenderer(
     private fun renderBlock(result: QueryResult): String =
         when (result) {
             is QueryResult.Meaning -> renderMeaning(result)
-            is QueryResult.Value -> "${theme.label("value:")} ${result.text}"
-            is QueryResult.Origin -> "${theme.label("origin:")} ${clickablePath(result.origin)}"
+            is QueryResult.Value -> renderSimpleBlock("${theme.label("value:")} ", result.text)
+            is QueryResult.Origin -> renderSimpleBlock("${theme.label("origin:")} ", clickablePath(result.origin))
             is QueryResult.Source -> renderSourcePanel(result)
             is QueryResult.Inspect -> renderInspectPanel(result)
             is QueryResult.EnvironmentEndpoints -> renderEnvironmentPanels(result)
@@ -87,9 +88,22 @@ internal class MordantRichRenderer(
             is QueryResult.Failure -> renderFailurePanel(listOf(result.diagnostic))
         }
 
-    private fun renderMeaning(result: QueryResult.Meaning): String =
-        "${theme.label("meaning:")} ${result.query.controlSequence} " +
-            "${theme.accent(glyphs.arrow)} ${result.text}"
+    private fun renderMeaning(result: QueryResult.Meaning): String {
+        val prefix =
+            "${theme.label("meaning:")} ${result.query.controlSequence} " +
+                "${theme.accent(glyphs.arrow)} "
+        return renderSimpleBlock(prefix, result.text)
+    }
+
+    private fun renderSimpleBlock(
+        prefix: String,
+        payload: String,
+    ): String =
+        if (wrapSimpleResults) {
+            TerminalText.wrapWithHangingIndent(prefix, payload, theme.renderWidth())
+        } else {
+            "$prefix$payload"
+        }
 
     private fun renderSourcePanel(result: QueryResult.Source): String {
         val content =

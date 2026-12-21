@@ -10,6 +10,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertSame
+import kotlin.test.assertTrue
 
 class PresentationTest {
     private val options =
@@ -52,6 +53,22 @@ class PresentationTest {
             "failure (not-found): absent",
             PlainCliPresentation.renderDiagnostics(listOf(diagnostic), options),
         )
+    }
+
+    @Test
+    fun `plain presentation wraps simple results only when always is selected`() {
+        val payload = (1..12).joinToString(" ") { index -> "token$index" }
+        val result = QueryResult.Meaning(Query.Meaning(ControlSequence("foo")), payload)
+        val wrapped =
+            PlainCliPresentation.renderResults(
+                listOf(result),
+                options.copy(wrap = WrapPolicy.ALWAYS),
+            )
+        val lines = wrapped.lines()
+        assertTrue(lines.size > 1)
+        assertTrue(lines.first().startsWith("meaning: \\foo -> "))
+        assertTrue(lines.all { line -> line.length <= MordantTheme.MAX_CONTENT_WIDTH }, "lines=$lines")
+        assertTrue(lines.drop(1).all { line -> line.startsWith(" ".repeat(17)) }, "lines=$lines")
     }
 
     @Test

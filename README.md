@@ -1108,6 +1108,7 @@ accepts `--module NAME`, `--environment-file FILE`, `--product FILE`, and
 | `--progress` | `auto`, `always`, `never` | `auto` | Writes progress only to `stderr`; automatic progress follows interactive text mode. |
 | `--animation` | `auto`, `always`, `never` | `auto` | Controls animated progress frames; non-animated progress is one static line on `stderr`. |
 | `--unicode` | `auto`, `always`, `never` | `auto` | Selects Unicode glyphs or ASCII fallbacks from terminal encoding capability. |
+| `--wrap` | `auto`, `always`, `never` | `auto` | Wraps long simple `meaning`, `value`, and `origin` results with hanging indentation; `always` also wraps piped text, `never` keeps one logical line, and JSON is never wrapped. |
 
 `auto` policies degrade cleanly in pipes, redirected streams, and non-interactive
 output. Interactive terminal text uses rounded key/value and source panels,

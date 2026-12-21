@@ -82,6 +82,23 @@ class TerminalTextTest {
     }
 
     @Test
+    fun `hanging indent wraps payload under the visible prefix`() {
+        val prefix = "\u001B[36mmeaning:\u001B[0m \\foo \u001B[36m→\u001B[0m "
+        val rendered = TerminalText.wrapWithHangingIndent(prefix, "alpha beta gamma delta", 30)
+        val lines = rendered.lines()
+
+        assertEquals(2, lines.size)
+        assertTrue(lines.all { line -> TerminalText.visibleWidth(line) <= 30 }, "lines=$lines")
+        assertTrue(lines.drop(1).all { line -> line.startsWith(" ".repeat(16)) }, "lines=$lines")
+        assertEquals("alpha beta", stripAnsi(lines.first()).removePrefix("meaning: \\foo → "))
+        assertEquals("gamma delta", stripAnsi(lines.last()).trim())
+        assertEquals(
+            "short payload",
+            TerminalText.wrapWithHangingIndent("short ", "payload", 30),
+        )
+    }
+
+    @Test
     fun `wrapping keeps hyperlinks balanced across lines`() {
         val open = "\u001B]8;;https://example.invalid/path\u001B\\"
         val close = "\u001B]8;;\u001B\\"

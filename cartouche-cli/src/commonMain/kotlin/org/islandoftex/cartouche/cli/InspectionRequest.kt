@@ -93,6 +93,17 @@ internal enum class UnicodePolicy {
     }
 }
 
+internal enum class WrapPolicy {
+    AUTO,
+    ALWAYS,
+    NEVER,
+    ;
+
+    companion object {
+        fun fromCliName(value: String): WrapPolicy? = entries.firstOrNull { it.name.equals(value, ignoreCase = true) }
+    }
+}
+
 internal data class ResolvedGlobalOptions(
     val backend: BackendChoice,
     val output: OutputFormat,
@@ -100,6 +111,7 @@ internal data class ResolvedGlobalOptions(
     val progress: ProgressPolicy = ProgressPolicy.AUTO,
     val animation: AnimationPolicy = AnimationPolicy.AUTO,
     val unicode: UnicodePolicy = UnicodePolicy.AUTO,
+    val wrap: WrapPolicy = WrapPolicy.AUTO,
     val jobs: Int,
 )
 
