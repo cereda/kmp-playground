@@ -258,6 +258,168 @@ class MordantRichPresentationTest {
     }
 
     @Test
+    fun `inspect renders not-applicable facts without partial or failure tinting`() {
+        val result =
+            QueryResult.Inspect(
+                query = Query.Inspect(ControlSequence("par")),
+                meaning = FactResult.Success("macro:->\\par"),
+                value = FactResult.NotApplicable("control sequence does not define a value."),
+                origin = FactResult.NotApplicable("origin does not apply."),
+                source = FactResult.NotApplicable("source does not apply."),
+            )
+        val rendered =
+            presentation(interactiveRecorder())
+                .renderResults(listOf(result), options(color = ColorPolicy.NEVER))
+
+        assertTrue(rendered.startsWith("╭─ Inspect: \\par "))
+        assertContains(rendered, "∅ value")
+        assertContains(rendered, "∅ origin")
+        assertContains(rendered, "∅ source")
+        assertContains(rendered, "not applicable (control sequence does not define a value.)")
+        assertContains(rendered, "not applicable (origin does not apply.)")
+        assertContains(rendered, "not applicable (source does not apply.)")
+        assertFalse(rendered.contains("⚠"))
+        assertFalse(rendered.contains("✗"))
+
+        val ascii =
+            presentation(interactiveRecorder())
+                .renderResults(
+                    listOf(result),
+                    options(color = ColorPolicy.NEVER, unicode = UnicodePolicy.NEVER),
+                )
+        assertTrue(ascii.startsWith("+- Inspect: \\par "))
+        assertContains(ascii, "- value")
+        assertContains(ascii, "- origin")
+        assertContains(ascii, "- source")
+    }
+
+    @Test
+    fun `source context marks the defining line and surrounding bounds`() {
+        val reader =
+            SourceContextReader { location, excerpt ->
+                assertEquals(SourceLocation("/tex/latex.ltx", 5), location)
+                assertEquals("\\def\\foo{bar}", excerpt)
+                SourceContext(
+                    before =
+                        listOf(
+                            SourceContextLine(3, "before two"),
+                            SourceContextLine(4, "before one"),
+                        ),
+                    after =
+                        listOf(
+                            SourceContextLine(6, "after one"),
+                            SourceContextLine(7, "after two"),
+                            SourceContextLine(8, "after three"),
+                        ),
+                    ellipsisBefore = true,
+                    ellipsisAfter = true,
+                )
+            }
+        val result =
+            QueryResult.Source(
+                Query.Source(ControlSequence("foo")),
+                SourceExcerpt("\\def\\foo{bar}", SourceLocation("/tex/latex.ltx", 5)),
+            )
+        val rendered =
+            presentation(interactiveRecorder(), sourceContextReader = reader)
+                .renderResults(listOf(result), options(color = ColorPolicy.NEVER))
+
+        assertContains(rendered, "/tex/latex.ltx:5")
+        assertContains(rendered, "  3 │ before two")
+        assertContains(rendered, "  4 │ before one")
+        assertContains(rendered, "> 5 │ \\def\\foo{bar}")
+        assertContains(rendered, "  6 │ after one")
+        assertContains(rendered, "  7 │ after two")
+        assertContains(rendered, "  8 │ after three")
+        assertEquals(2, rendered.lines().count { line -> line.contains("│ ...") })
+        assertFalse(rendered.contains("before three"))
+
+        val inspect =
+            QueryResult.Inspect(
+                query = Query.Inspect(ControlSequence("foo")),
+                meaning = FactResult.Success("meaning"),
+                value = FactResult.Success("value"),
+                origin = FactResult.Success(DefinitionOrigin("latex.ltx", "/tex/latex.ltx")),
+                source =
+                    FactResult.Success(
+                        SourceExcerpt("\\def\\foo{bar}", SourceLocation("/tex/latex.ltx", 5)),
+                    ),
+            )
+        val inspected =
+            presentation(interactiveRecorder(), sourceContextReader = reader)
+                .renderResults(listOf(inspect), options(color = ColorPolicy.NEVER))
+        assertContains(inspected, "> 5 │ \\def\\foo{bar}")
+        assertContains(inspected, "  3 │ before two")
+    }
+
+    @Test
+    fun `definition catalog full details and piped source output ignore interactive context`() {
+        val reader =
+            SourceContextReader { _, _ ->
+                error("context must not be requested")
+            }
+        val catalog =
+            QueryResult.DefinitionCatalog(
+                query = Query.DefinitionCatalog(detail = DefinitionCatalogDetail.FULL),
+                files =
+                    listOf(
+                        QueryResult.DefinitionFile(
+                            DefinitionOrigin("latex.ltx", "/tex/latex.ltx"),
+                            listOf(
+                                QueryResult.DefinitionEntry(
+                                    ControlSequence("foo"),
+                                    "macro:->bar",
+                                    SourceExcerpt(
+                                        "\\def\\foo{bar}",
+                                        SourceLocation("/tex/latex.ltx", 5),
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+            )
+        val renderedCatalog =
+            presentation(interactiveRecorder(), sourceContextReader = reader)
+                .renderResults(listOf(catalog), options(color = ColorPolicy.NEVER))
+        assertContains(renderedCatalog, "/tex/latex.ltx:5")
+        assertContains(renderedCatalog, "\\def\\foo{bar}")
+        assertFalse(renderedCatalog.contains("before two"))
+
+        val source =
+            QueryResult.Source(
+                Query.Source(ControlSequence("foo")),
+                SourceExcerpt("\\def\\foo{bar}", SourceLocation("/tex/latex.ltx", 5)),
+            )
+        val piped =
+            presentation(pipeRecorder(), sourceContextReader = reader)
+                .renderResults(listOf(source), options(color = ColorPolicy.NEVER))
+        assertEquals(
+            "source (/tex/latex.ltx:5):\n\\def\\foo{bar}",
+            piped,
+        )
+    }
+
+    @Test
+    fun `inspector path wrapping prefers separators and keeps file line together`() {
+        val result =
+            QueryResult.Origin(
+                Query.Origin(ControlSequence("section")),
+                DefinitionOrigin("article.cls", "/base/article.cls:302"),
+            )
+        val rendered =
+            presentation(interactiveRecorder(width = 25))
+                .renderResults(
+                    listOf(result),
+                    options(color = ColorPolicy.NEVER, wrapMarker = false),
+                )
+        val lines = rendered.lines()
+        assertEquals(2, lines.size, "lines=$lines")
+        assertTrue(lines.all { line -> TerminalText.visibleWidth(line) <= 25 }, "lines=$lines")
+        assertEquals("origin: /base/", lines.first())
+        assertEquals("        article.cls:302", lines.last())
+    }
+
+    @Test
     @Suppress("LongMethod")
     fun `rich panels cover unsupported source facts and failure endpoint variants`() {
         val inspect =
@@ -1231,6 +1393,7 @@ class MordantRichPresentationTest {
         environment: Map<String, String> = emptyMap(),
         outputEncoding: TerminalEncoding = Utf8TerminalEncoding,
         streamsAdapted: Boolean = false,
+        sourceContextReader: SourceContextReader = SourceContextReader { _, _ -> null },
     ): MordantCliPresentation =
         MordantCliPresentation(
             environment = MapCliEnvironment(environment),
@@ -1239,6 +1402,7 @@ class MordantRichPresentationTest {
             initialDelayMillis = 5,
             outputEncoding = outputEncoding,
             streamsAdapted = streamsAdapted,
+            sourceContextReader = sourceContextReader,
         )
 
     @Suppress("LongParameterList")

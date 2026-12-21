@@ -7,6 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+* Interactive terminal REPL banner and `cartouche> ` prompt, `help`, `?`, `help COMMAND`, and concise error formatting when both standard input and standard output are terminals; piped, redirected, and scripted REPL sessions stay silent and unchanged.
+* Interactive source context in source panels and source facts showing two lines before and three lines after the defining line, marking the defining line with `>`, and using `...` for truncated surroundings; reads are cached and bounded, unavailable or oversized files fall back to the exact backend excerpt, and non-interactive text, JSON, `SourceExcerpt`, `definitions --detail full`, and `texdef` parity remain unchanged.
+
+### Changed
+
+* This is a breaking change: `FactResult.NotApplicable` is added to the public result model, and `inspect` reports a defined control sequence without a value as a not-applicable value fact and succeeds with exit code `0`, while a direct `value` query remains a `NOT_FOUND` failure with exit code `1`; text output uses `not applicable (MESSAGE)`, JSON adds status `not-applicable`, cache encoding adds a fact tag, and the cache key and TreasureMap schema markers are bumped so stale cached inspect answers are invalidated.
+* `cache status`, `cache clear`, and `cache prune` now resolve the configured default cache directory instead of treating the provider-backed default cache as unavailable.
+* Path-aware interactive wrapping prefers `/` and `\` break points and keeps `file:line` together when it fits, while preserving continuation markers and structured panel/table wrapping.
+
+## [0.19.0] - 2026-12-21
+
+### Added
+
+* Global `--wrap auto|always|never` policy for hanging-indent wrapping of long simple `meaning`, `value`, and `origin` results, with display-inserted wraps marked by `↵` (or `...` when Unicode glyphs are unavailable) and `--no-wrap-marker` to suppress continuation markers without disabling wrapping.
+* Opt-in live CLI tests for the transitional `texdef` backend covering definitions rendering and inspect width limits.
+
+### Changed
+
+* Plain-TeX source lookup now searches preloaded format sources before selected inputs, recorder files, and caller-context code, matching format-first load and first-definition semantics.
+* Component metadata validation diagnostics now name the required target (`LaTeX` or `ConTeXt`), and `edit` validates editor configuration before backend execution.
+* CLI requests using `texdef` with a ConTeXt target are rejected before backend probing.
+* Definition catalogs omit names that cannot be represented by `ControlSequence` instead of failing the whole catalog; the transitional backend therefore skips names such as `\\acute` while the engine applies the same portability filter.
+
+### Fixed
+
+* Inspection cache keys now include the session's temporary directory, with the cache key schema marker bumped to prevent stale reuse across differing sessions.
+* Invocation memoization now respects composite fact cache policy, shares in-flight work safely within an execution scope, and handles cancellation without leaking waiters.
+* Batched `kpsewhich` parsing now handles blank lines, newer TeX Live output, and legacy output with per-file fallback.
+* Interactive panels and ruled definition tables now wrap long content within the width cap, preserve continuation indentation, keep ANSI styles and hyperlinks balanced, and avoid truncating table columns.
+* Interactive semantic failures now render once inside result panels on `stdout` without a duplicate diagnostic panel on `stderr`.
+
 ## [0.18.1] - 2026-12-21
 
 ### Fixed
@@ -270,7 +303,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 * Initial unified `InspectionSession` -> `Query` -> `QueryResult` API with target-scoped DSL, Plain TeX and LaTeX support, the transitional `texdef` backend, and the first-party TeX-engine backend.
 
-[Unreleased]: https://gitlab.com/islandoftex/libraries/cartouche/compare/v0.18.1...main
+[Unreleased]: https://gitlab.com/islandoftex/libraries/cartouche/compare/v0.19.0...main
+[0.19.0]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.19.0
 [0.18.1]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.18.1
 [0.18.0]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.18.0
 [0.17.0]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.17.0

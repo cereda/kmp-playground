@@ -25,6 +25,7 @@ internal class TerminalGlyphs(
     val failure: String = if (unicode) "✗" else "x"
     val partial: String = if (unicode) "⚠" else "!"
     val unsupported: String = if (unicode) "◌" else "-"
+    val notApplicable: String = if (unicode) "∅" else "-"
 
     companion object {
         /** The frames used by the Albatross-style braille spinner. */
@@ -35,7 +36,7 @@ internal class TerminalGlyphs(
 
         /** The complete Unicode vocabulary used to probe terminal encoding. */
         const val UNICODE_GLYPH_PROBE: String =
-            "→↵✗⚠◌✓⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏─│╭╮╰╯"
+            "→↵✗⚠◌∅✓⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏─│╭╮╰╯"
 
         /** Returns the glyph set for the resolved Unicode availability. */
         fun forUnicode(unicode: Boolean): TerminalGlyphs = TerminalGlyphs(unicode)

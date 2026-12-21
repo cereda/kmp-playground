@@ -549,14 +549,18 @@ if (result is QueryResult.ComponentMetadata) {
 - `FactResult.Success` contains the obtained value;
 - `FactResult.Unsupported` says that the selected backend deliberately does
   not provide that fact;
+- `FactResult.NotApplicable` says that the fact does not apply to the
+  inspected definition, such as a defined control sequence without a value;
 - `FactResult.Failure` contains an `InspectionDiagnostic` for an actual
   failure.
 
 Partial results are retained. One failed fact does not discard the facts that
-were obtained successfully. An unsupported fact is not an actual failure and
-does not make `hasFailure` true. An actual `FactResult.Failure` does make the
-composite result, and therefore a containing `QueryReport`, report
-`hasFailure == true`.
+were obtained successfully. Neither an unsupported nor a not-applicable fact is
+an actual failure, so neither makes `hasFailure` true. An actual
+`FactResult.Failure` does make the composite result, and therefore a containing
+`QueryReport`, report `hasFailure == true`. A direct `Query.Value` for a
+defined control sequence without a value remains a `NOT_FOUND` failure; only
+`Query.Inspect` classifies that value fact as not applicable.
 
 A whole query that the selected backend cannot represent is returned as
 `QueryResult.Failure` with an `UNSUPPORTED` diagnostic. Unlike an unsupported
@@ -606,6 +610,7 @@ Every `QueryResult` exposes the answered `query` (`Query<*>`) and a
 |---|---|---|
 | `Success(value)` | obtained value | The fact was established |
 | `Unsupported(message)` | explanation | The backend deliberately does not provide the fact |
+| `NotApplicable(message)` | explanation | The fact does not apply to the inspected definition |
 | `Failure(diagnostic)` | `InspectionDiagnostic` | The backend attempted the fact and failed |
 
 `QueryReport` wraps an ordered batch:
@@ -1115,7 +1120,13 @@ accepts `--module NAME`, `--environment-file FILE`, `--product FILE`, and
 output. Interactive terminal text uses rounded key/value and source panels,
 ruled definition tables, status glyphs, clickable paths, a braille spinner with
 ASCII fallback, Unicode arrows, and continuation markers on wrapped simple
-results; non-interactive text and JSON retain their stable forms.
+results. Paths prefer `/` and `\` break points and keep `file:line` together.
+Interactive source excerpts add two lines before and three lines after the
+defining line, mark the defining line with `>`, and show `...` when surrounding
+lines are truncated; unavailable, mismatched, or oversized files fall back to
+the exact backend excerpt. This context is presentation-only and never changes
+API excerpts, JSON, non-interactive text, or `definitions --detail full`.
+Non-interactive text and JSON retain their stable forms.
 
 `completion bash|zsh|fish` prints a shell completion script generated from the
 CLI declarations.
@@ -1127,7 +1138,10 @@ CLI declarations.
 - `components` reports declared, validated component selections without backend
   execution or path resolution.
 - `repl` reads commands line by line from standard input and executes each
-  through the existing command semantics.
+  through the existing command semantics. When both standard input and standard
+  output are terminals it shows a banner and `cartouche> ` prompt, supports
+  `help`, `?`, and `help COMMAND`, and shortens error output; piped, redirected,
+  or scripted sessions remain silent with the plain line-oriented behavior.
 - `origin`, `source`, and `edit` work for plain TeX, LaTeX, and ConTeXt, with
   plain-TeX lookup requiring `--backend engine`; component metadata works for
   LaTeX and ConTeXt, with metadata kinds matched to the target; PGF commands

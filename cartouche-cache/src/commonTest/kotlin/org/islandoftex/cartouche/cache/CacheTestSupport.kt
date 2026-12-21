@@ -109,6 +109,13 @@ internal fun allQueryResults(): List<QueryResult> {
             FactResult.Failure(diagnostic),
             FactResult.Success(excerpt),
         ),
+        QueryResult.Inspect(
+            inspectQuery,
+            FactResult.Success("meaning"),
+            FactResult.NotApplicable("value not applicable"),
+            FactResult.NotApplicable("origin not applicable"),
+            FactResult.NotApplicable("source not applicable"),
+        ),
         QueryResult.EnvironmentEndpoints(
             environmentQuery,
             QueryResult.EnvironmentEndpoint(

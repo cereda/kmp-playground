@@ -33,6 +33,7 @@ import kotlin.concurrent.atomics.AtomicInt
  * defaults. Unicode glyph selection is independent from colour and degrades to
  * ASCII when the terminal or output encoding cannot carry the vocabulary.
  */
+@Suppress("LongParameterList")
 internal class MordantCliPresentation(
     private val environment: CliEnvironment = EmptyCliEnvironment,
     private val terminalInterface: TerminalInterface? = null,
@@ -40,6 +41,7 @@ internal class MordantCliPresentation(
     private val initialDelayMillis: Long = DEFAULT_SPINNER_DELAY_MILLIS,
     private val outputEncoding: TerminalEncoding = defaultTerminalEncoding(),
     private val streamsAdapted: Boolean = false,
+    private val sourceContextReader: SourceContextReader = CachedSourceContextReader(platformRequestFileSystem()),
 ) : CliPresentation {
     private val detectionTerminal: Terminal by lazy { createTerminal() }
     private val labelStyle: TextStyle = TextColors.cyan + TextStyle(bold = true)
@@ -164,6 +166,7 @@ internal class MordantCliPresentation(
             glyphs,
             wrapSimpleResults = options.wrap != WrapPolicy.NEVER,
             wrapMarker = wrapMarker,
+            sourceContextReader = sourceContextReader,
         )
     }
 

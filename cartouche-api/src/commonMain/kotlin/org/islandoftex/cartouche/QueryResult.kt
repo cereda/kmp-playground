@@ -107,6 +107,15 @@ public sealed interface FactResult<out T> {
     ) : FactResult<Nothing>
 
     /**
+     * A fact that does not apply to the inspected control sequence.
+     *
+     * @property message the explanation of why the fact is not applicable.
+     */
+    public data class NotApplicable(
+        public val message: String,
+    ) : FactResult<Nothing>
+
+    /**
      * A fact that could not be obtained.
      *
      * @property diagnostic the actual failure's diagnostic.

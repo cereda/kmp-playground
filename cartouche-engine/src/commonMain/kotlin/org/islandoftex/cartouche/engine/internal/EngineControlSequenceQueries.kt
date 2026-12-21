@@ -345,9 +345,24 @@ internal class EngineControlSequenceQueries(
 
     private fun valueFact(result: QueryResult): FactResult<String> =
         when (result) {
-            is QueryResult.Value -> FactResult.Success(result.text)
-            is QueryResult.Failure -> result.toFactResult()
-            else -> malformedFact()
+            is QueryResult.Value -> {
+                FactResult.Success(result.text)
+            }
+
+            is QueryResult.Failure -> {
+                if (
+                    result.diagnostic.kind == InspectionFailureKind.NOT_FOUND &&
+                    result.diagnostic.message == NO_VALUE_MESSAGE
+                ) {
+                    FactResult.NotApplicable(NO_VALUE_APPLICABILITY_MESSAGE)
+                } else {
+                    result.toFactResult()
+                }
+            }
+
+            else -> {
+                malformedFact()
+            }
         }
 
     private fun valueFromMeaning(
@@ -365,7 +380,7 @@ internal class EngineControlSequenceQueries(
                 runner.failure(
                     query,
                     InspectionFailureKind.NOT_FOUND,
-                    "Given command sequence does not contain a value.",
+                    NO_VALUE_MESSAGE,
                     null,
                 )
             }
@@ -388,7 +403,7 @@ internal class EngineControlSequenceQueries(
                                 runner.failure(
                                     query,
                                     InspectionFailureKind.NOT_FOUND,
-                                    "Given command sequence does not contain a value.",
+                                    NO_VALUE_MESSAGE,
                                     parsed.exitCode,
                                 ),
                             )
@@ -645,6 +660,8 @@ internal class EngineControlSequenceQueries(
 
     private companion object {
         const val UNDEFINED_MEANING = "undefined"
+        const val NO_VALUE_MESSAGE = "Given command sequence does not contain a value."
+        const val NO_VALUE_APPLICABILITY_MESSAGE = "control sequence does not define a value."
     }
 }
 

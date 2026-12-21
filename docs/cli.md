@@ -131,8 +131,9 @@ console code page and degrade to ASCII when it cannot carry the vocabulary.
 rich text; `always` wraps text output even in a pipe; `never` keeps each simple
 result on one logical line. Display-inserted wraps end with a dim accent `↵`
 (or `...` when Unicode glyphs are unavailable) unless `--no-wrap-marker` is
-given. Panels and ruled tables keep their structured wrapping, and JSON is
-never wrapped.
+given. Path wrapping prefers breaks after `/` or `\` and keeps `file:line`
+together when that segment fits on one line. Panels and ruled tables keep
+their structured wrapping, and JSON is never wrapped.
 
 | Purpose | Unicode | ASCII fallback |
 |---|---|---|
@@ -142,7 +143,7 @@ never wrapped.
 | Panel corners and vertical border | `╭ ╮ ╰ ╯ │` | `+ + + + \|` |
 | Horizontal rule and table rule | `─` | `-` |
 | Source quote bar | `│` | `\|` |
-| Success / failure / partial / unsupported | `✓` / `✗` / `⚠` / `◌` | `+` / `x` / `!` / `-` |
+| Success / failure / partial / unsupported / not applicable | `✓` / `✗` / `⚠` / `◌` / `∅` | `+` / `x` / `!` / `-` / `-` |
 
 In interactive text mode, the presentation is richer while non-interactive
 text keeps its stable script form and JSON keeps its versioned schema:
@@ -154,11 +155,21 @@ text keeps its stable script form and JSON keeps its versioned schema:
 - `inspect` renders as a rounded panel with a status glyph per fact, semantic
   failure/partial tinting, clickable paths where the terminal supports ANSI
   hyperlinks, and source excerpts marked with a quote bar. A failure result
-  prefixes the panel title with `✗`; a partial result with an unproven fact
-  uses `⚠`; unsupported facts use `◌`; and successful facts use `✓`.
+  prefixes the panel title with `✗`; a partial result with an unsupported fact
+  uses `⚠`; unsupported facts use `◌`; not-applicable facts use `∅` without
+  making the panel partial; and successful facts use `✓`.
 - `source` renders as a titled source panel; `environment` renders begin and
   end endpoint panels; and `pgf resolve` renders a titled handler/fact panel
   with its source excerpt.
+- Interactive source panels and source facts may add nearby context from the
+  cited file without changing `SourceExcerpt`: when the file is readable, within
+  the size bound, and still matches the recovered excerpt, they show two lines
+  before and three lines after the defining line, mark the defining line with
+  `>`, and show `...` when surrounding lines are truncated. File reads are
+  cached per file up to a bounded number of files; unavailable, mismatched, or
+  oversized files fall back to the exact backend excerpt. This context is
+  interactive presentation only and does not affect JSON, non-interactive text,
+  `definitions --detail full`, or `texdef` parity.
 - `definitions` renders ruled multi-column tables with only a header underline
   and closing rule, no vertical or cell grid. `FULL` includes the source
   location and excerpt in the source column.
@@ -307,9 +318,12 @@ invoking a backend:
   does not run an external process.
 
 Plain `inspect` and `environment` results contain supported meaning/value
-facts. With the default `texdef` backend they report origin and source as
-unsupported facts; with `--backend engine` they include plain-TeX origin and
-source facts. ConTeXt `inspect`, `origin`, `source`, and `environment` results
+facts. A defined control sequence without a value reports the inspect value
+fact as not applicable; a direct `value` query for it remains a semantic
+`NOT_FOUND` failure. With the default `texdef` backend plain inspect and
+environment results report origin and source as unsupported facts; with
+`--backend engine` they include plain-TeX origin and source facts. ConTeXt
+`inspect`, `origin`, `source`, and `environment` results
 obtain origin and source facts from selected modules, environment files,
 products, components, caller context code, and dynamically loaded LMTX source
 files. Preloaded base-format definitions are resolved through the running
@@ -335,8 +349,11 @@ Returns all applicable facts for each requested name in the fixed order:
 4. Source
 
 A failure in one fact does not discard the others. Actual fact failures cause a
-nonzero exit; unsupported facts are reported explicitly without by themselves
-failing the command.
+nonzero exit; unsupported and not-applicable facts are reported explicitly
+without by themselves failing the command. A defined control sequence without
+a value has a not-applicable value fact in `inspect` and still exits `0` when
+no other fact fails. A direct `value` query for that control sequence remains a
+`NOT_FOUND` semantic failure with exit code `1`.
 
 ### `meaning NAME...`, `value NAME...`, `origin NAME...`, `source NAME...`
 
@@ -347,7 +364,9 @@ source-capable target (plain TeX, LaTeX, or ConTeXt); plain-TeX lookup is
 provided by `--backend engine`, while the transitional `texdef` backend reports
 plain origin/source as unsupported. ConTeXt and plain-TeX caller context code
 resolves to the temporary generated inspection document as its source
-location.
+location. Interactive `source` panels may show additional nearby source lines;
+the query result, JSON output, and non-interactive text keep the exact backend
+excerpt.
 
 ### `definitions`
 
@@ -517,7 +536,7 @@ Text mode uses the stable `key: value` form (interactive terminals render a
 `Cache` panel). JSON mode emits:
 
 ```json
-{"schemaVersion":1,"action":"status","directory":"/home/user/.cache/IoT/cartouche/v1","available":true,"entries":3,"bytes":2048,"schema":1}
+{"schemaVersion":1,"action":"status","directory":"/home/user/.cache/IoT/cartouche/v1","available":true,"entries":3,"bytes":2048,"schema":2}
 {"schemaVersion":1,"action":"clear","directory":"...","available":true,"cleared":1}
 {"schemaVersion":1,"action":"prune","directory":"...","available":true,"pruned":1}
 ```
@@ -796,9 +815,19 @@ cartouche repl
 
 Reads standard input line by line as strict UTF-8 until EOF, an exact trimmed
 `exit` line, or an exact trimmed `quit` line. Blank and whitespace-only lines
-are ignored. No prompts, banners, or line echoes are emitted, so piped scripts
-receive only command output on standard output and diagnostics on standard
-error.
+are ignored.
+
+When both standard input and standard output are attached to interactive
+terminals, the REPL prints a short banner and a `cartouche> ` prompt. It
+recognizes `help` and `?` as root help, `help COMMAND` or `? COMMAND` as
+command help, and prints concise usage errors with the `cartouche` program
+prefix removed where applicable. No input line is echoed by the REPL itself.
+
+When either standard input or standard output is not a terminal, including
+piped, redirected, and scripted sessions, no banner, prompt, help translation,
+or concise error rewriting is emitted. Such headless sessions receive only
+command output on standard output and diagnostics on standard error, with the
+same line-oriented behavior as before.
 
 Each line is tokenized with shell-style quoting and executed as a fresh CLI
 invocation using the existing command tree, with the `cartouche` program name
@@ -850,8 +879,9 @@ under global flags, while preserving the same information and result order.
 - `source`: `source (FILE:LINE):` followed by the excerpt on the next line, or
   `source:` when the location is unavailable.
 - `inspect`: `meaning:`, `value:`, `origin:`, and `source` lines in that order.
-  Each fact is `LABEL: VALUE`, `LABEL: unsupported (MESSAGE)`, or
-  `LABEL: failure (KIND): MESSAGE`; source facts use the `source` header form.
+  Each fact is `LABEL: VALUE`, `LABEL: unsupported (MESSAGE)`,
+  `LABEL: not applicable (MESSAGE)`, or `LABEL: failure (KIND): MESSAGE`;
+  successful source facts use the `source` header form.
 - `environment`: `begin (\CS):` and `end (\CS):` blocks with two-space indented
   meaning, origin, and source facts.
 - `pgf resolve`: `handler: \HANDLER` followed by meaning, origin, and source
@@ -911,7 +941,8 @@ Top-level fields:
 
 Overall `status` is `failure` if any result is a whole-query failure or
 contains a failing fact, `partial` if any nested fact is unsupported but none
-failed, and `success` otherwise.
+failed, and `success` otherwise. A not-applicable fact is not an unsupported
+fact and does not make the status partial.
 
 Each plan has `backend` (`texdef` or `engine`), `session` (the complete session
 shape with defaults and explicit `null` values), and `results` in query order.
@@ -947,6 +978,7 @@ An endpoint object contains `controlSequence`, `meaning`, `origin`, and
 ```json
 {"status": "success", "value": {}}
 {"status": "unsupported", "message": "reason"}
+{"status": "not-applicable", "message": "reason"}
 {"status": "failure", "failure": {"kind": "not-found", "message": "text", "exitCode": 2}}
 ```
 
@@ -985,6 +1017,7 @@ Batch precedence:
 
 Usage validation completes before backend execution. An unavailable backend
 produces code `3`. A process that starts and then fails produces code `4`. A
-nested `FactResult.Unsupported` does not change the exit code; a whole
-unsupported query is a semantic failure (code `1`). A missing-asset diagnostic
-from an inspection report produces code `3`.
+nested `FactResult.Unsupported` or `FactResult.NotApplicable` does not change
+the exit code; a whole unsupported query or a direct `value` query without a
+value is a semantic failure (code `1`). A missing-asset diagnostic from an
+inspection report produces code `3`.

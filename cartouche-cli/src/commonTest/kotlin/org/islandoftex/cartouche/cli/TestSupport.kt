@@ -195,6 +195,7 @@ internal fun testCli(
 
 internal class ScriptedReplInput(
     private val reads: List<ReplRead>,
+    override val interactive: Boolean = false,
 ) : ReplInput {
     private var index = 0
 
@@ -207,6 +208,8 @@ internal class ScriptedReplInput(
 }
 
 internal fun scriptedReplInput(vararg lines: String): ReplInput = ScriptedReplInput(lines.map(ReplRead::Line))
+
+internal fun interactiveReplInput(vararg lines: String): ReplInput = ScriptedReplInput(lines.map(ReplRead::Line), true)
 
 internal fun CliktCommand.testWithCartoucheExitCodes(arguments: List<String>): CliktCommandTestResult =
     test(arguments) { parsedArguments ->

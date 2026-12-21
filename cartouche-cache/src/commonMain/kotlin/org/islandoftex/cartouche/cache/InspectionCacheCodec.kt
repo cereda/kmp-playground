@@ -215,6 +215,11 @@ private fun Buffer.writeStringFact(fact: FactResult<String>) {
             writeText(fact.message)
         }
 
+        is FactResult.NotApplicable -> {
+            writeInt(FACT_NOT_APPLICABLE)
+            writeText(fact.message)
+        }
+
         is FactResult.Failure -> {
             writeInt(2)
             writeDiagnostic(fact.diagnostic)
@@ -227,6 +232,7 @@ private fun Buffer.readStringFact(): FactResult<String> =
         0 -> FactResult.Success(readText())
         1 -> FactResult.Unsupported(readText())
         2 -> FactResult.Failure(readDiagnostic())
+        FACT_NOT_APPLICABLE -> FactResult.NotApplicable(readText())
         else -> error("Unknown string fact kind.")
     }
 
@@ -242,6 +248,11 @@ private fun Buffer.writeOriginFact(fact: FactResult<DefinitionOrigin>) {
             writeText(fact.message)
         }
 
+        is FactResult.NotApplicable -> {
+            writeInt(FACT_NOT_APPLICABLE)
+            writeText(fact.message)
+        }
+
         is FactResult.Failure -> {
             writeInt(2)
             writeDiagnostic(fact.diagnostic)
@@ -254,6 +265,7 @@ private fun Buffer.readOriginFact(): FactResult<DefinitionOrigin> =
         0 -> FactResult.Success(readOrigin())
         1 -> FactResult.Unsupported(readText())
         2 -> FactResult.Failure(readDiagnostic())
+        FACT_NOT_APPLICABLE -> FactResult.NotApplicable(readText())
         else -> error("Unknown origin fact kind.")
     }
 
@@ -269,6 +281,11 @@ private fun Buffer.writeExcerptFact(fact: FactResult<SourceExcerpt>) {
             writeText(fact.message)
         }
 
+        is FactResult.NotApplicable -> {
+            writeInt(FACT_NOT_APPLICABLE)
+            writeText(fact.message)
+        }
+
         is FactResult.Failure -> {
             writeInt(2)
             writeDiagnostic(fact.diagnostic)
@@ -281,6 +298,7 @@ private fun Buffer.readExcerptFact(): FactResult<SourceExcerpt> =
         0 -> FactResult.Success(readExcerpt())
         1 -> FactResult.Unsupported(readText())
         2 -> FactResult.Failure(readDiagnostic())
+        FACT_NOT_APPLICABLE -> FactResult.NotApplicable(readText())
         else -> error("Unknown excerpt fact kind.")
     }
 
@@ -370,3 +388,5 @@ internal fun Buffer.readNullableText(): String? {
 }
 
 internal const val MAX_TEXT_BYTES: Int = 64 * 1024 * 1024
+
+private const val FACT_NOT_APPLICABLE: Int = 3

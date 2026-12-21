@@ -158,6 +158,7 @@ class RenderingTest {
     }
 
     @Test
+    @Suppress("LongMethod")
     fun `inspect facts render success unsupported and failure states`() {
         val query = Query.Inspect(ControlSequence("section"))
         val result =
@@ -190,6 +191,35 @@ class RenderingTest {
                 ExitCode.SUCCESS,
             )
         assertContains(unsupportedText, "source: unsupported (source unavailable)")
+
+        val notApplicable =
+            QueryResult.Inspect(
+                query = query,
+                meaning = FactResult.Success("meaning"),
+                value = FactResult.NotApplicable("control sequence does not define a value."),
+                origin = FactResult.Success(definitionOrigin()),
+                source = FactResult.Success(SourceExcerpt("source")),
+            )
+        val notApplicableText =
+            renderOutput(
+                listOf(plan(plainSession, query, notApplicable)),
+                OutputFormat.TEXT,
+                ExitCode.SUCCESS,
+            )
+        assertContains(
+            notApplicableText,
+            "value: not applicable (control sequence does not define a value.)",
+        )
+        val notApplicableJson =
+            renderOutput(
+                listOf(plan(plainSession, query, notApplicable)),
+                OutputFormat.JSON,
+                ExitCode.SUCCESS,
+            )
+        assertContains(
+            notApplicableJson,
+            "\"value\":{\"status\":\"not-applicable\",\"message\":\"control sequence does not define a value.\"}",
+        )
 
         val json = renderOutput(listOf(plan(plainSession, query, result)), OutputFormat.JSON, ExitCode.SEMANTIC_FAILURE)
         assertContains(json, "\"status\":\"failure\"")

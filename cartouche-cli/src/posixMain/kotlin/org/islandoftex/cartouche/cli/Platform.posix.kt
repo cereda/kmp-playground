@@ -30,6 +30,7 @@ import platform.posix.fgetc
 import platform.posix.fopen
 import platform.posix.fork
 import platform.posix.fread
+import platform.posix.isatty
 import platform.posix.opendir
 import platform.posix.posix_errno
 import platform.posix.waitpid
@@ -108,7 +109,14 @@ internal class PosixReplInput : ReplInput {
             }
         }
 
+    override val interactive: Boolean = isatty(STDIN_FD) != 0 && isatty(STDOUT_FD) != 0
+
     override fun readLine(): ReplRead = delegate.readLine()
+
+    private companion object {
+        const val STDIN_FD: Int = 0
+        const val STDOUT_FD: Int = 1
+    }
 }
 
 internal class PosixEditorLauncher : EditorLauncher {

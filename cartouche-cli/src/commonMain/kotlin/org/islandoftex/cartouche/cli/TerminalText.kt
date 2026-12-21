@@ -74,6 +74,60 @@ internal object TerminalText {
         }
     }
 
+    /** Wraps a plain filesystem path, preferring breaks after separators. */
+    fun wrapPath(
+        text: String,
+        width: Int,
+    ): List<String> {
+        val maximum = width.coerceAtLeast(1)
+        if (visibleWidth(text) <= maximum) {
+            return listOf(text)
+        }
+        val segments = pathSegments(text)
+        val lines = mutableListOf<String>()
+        var current = StringBuilder()
+        segments.forEach { segment ->
+            val segmentWidth = visibleWidth(segment)
+            if (segmentWidth > maximum) {
+                if (current.isNotEmpty()) {
+                    lines += current.toString()
+                    current = StringBuilder()
+                }
+                val parts = wrap(segment, maximum)
+                lines += parts.dropLast(1)
+                current.append(parts.last())
+            } else if (current.isNotEmpty() && visibleWidth(current.toString()) + segmentWidth > maximum) {
+                lines += current.toString()
+                current = StringBuilder()
+                current.append(segment)
+            } else {
+                current.append(segment)
+            }
+        }
+        if (current.isNotEmpty() || lines.isEmpty()) {
+            lines += current.toString()
+        }
+        return lines
+    }
+
+    private fun pathSegments(text: String): List<String> {
+        val segments = mutableListOf<String>()
+        var start = 0
+        text.forEachIndexed { index, character ->
+            if (character == '/' || character == '\\') {
+                segments += text.substring(start, index + 1)
+                start = index + 1
+            }
+        }
+        if (start < text.length) {
+            segments += text.substring(start)
+        }
+        if (segments.isEmpty()) {
+            segments += text
+        }
+        return segments
+    }
+
     private fun wrapDetailed(
         text: String,
         width: Int,
@@ -140,6 +194,7 @@ internal object TerminalText {
         return ParsedGlyphs(glyphs, pending.toString())
     }
 
+    @Suppress("LongMethod", "CyclomaticComplexMethod")
     private fun wrapGlyphs(
         glyphs: List<Glyph>,
         width: Int,
@@ -168,26 +223,43 @@ internal object TerminalText {
                 return@forEach
             }
             if (visible == width) {
-                var breakIndex = -1
+                var spaceIndex = -1
+                var separatorIndex = -1
                 current.forEachIndexed { index, item ->
-                    if (item.char == ' ' && index > 0) {
-                        breakIndex = index
+                    if (index > 0) {
+                        when (item.char) {
+                            ' ' -> spaceIndex = index
+                            '/', '\\' -> separatorIndex = index
+                        }
                     }
                 }
-                if (breakIndex > 0) {
-                    val head = current.subList(0, breakIndex).toList()
-                    val dropped = current[breakIndex]
-                    val tail = current.subList(breakIndex + 1, current.size).toMutableList()
-                    trailing.append(dropped.prefix)
-                    lines += WrappedLine(head, trailing.toString(), wrapped = true)
-                    trailing.clear()
-                    current = tail
-                    visible = tail.size
-                } else {
-                    lines += WrappedLine(current.toList(), trailing.toString(), wrapped = true)
-                    current = mutableListOf()
-                    trailing.clear()
-                    visible = 0
+                when {
+                    separatorIndex > spaceIndex && separatorIndex > 0 -> {
+                        val head = current.subList(0, separatorIndex + 1).toList()
+                        val tail = current.subList(separatorIndex + 1, current.size).toMutableList()
+                        lines += WrappedLine(head, trailing.toString(), wrapped = true)
+                        trailing.clear()
+                        current = tail
+                        visible = tail.size
+                    }
+
+                    spaceIndex > 0 -> {
+                        val head = current.subList(0, spaceIndex).toList()
+                        val dropped = current[spaceIndex]
+                        val tail = current.subList(spaceIndex + 1, current.size).toMutableList()
+                        trailing.append(dropped.prefix)
+                        lines += WrappedLine(head, trailing.toString(), wrapped = true)
+                        trailing.clear()
+                        current = tail
+                        visible = tail.size
+                    }
+
+                    else -> {
+                        lines += WrappedLine(current.toList(), trailing.toString(), wrapped = true)
+                        current = mutableListOf()
+                        trailing.clear()
+                        visible = 0
+                    }
                 }
             }
             current += glyph

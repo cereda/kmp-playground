@@ -468,9 +468,13 @@ class TeXEngineBackendTest {
 
         val inspection = assertIs<QueryResult.Inspect>(result)
         assertIs<FactResult.Success<String>>(inspection.meaning)
-        assertIs<FactResult.Failure>(inspection.value)
+        assertEquals(
+            FactResult.NotApplicable("control sequence does not define a value."),
+            inspection.value,
+        )
         assertIs<FactResult.Success<DefinitionOrigin>>(inspection.origin)
         assertIs<FactResult.Success<SourceExcerpt>>(inspection.source)
+        assertFalse(inspection.hasFailure)
         assertEquals(2, fixture.runner.documents.size)
     }
 

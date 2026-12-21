@@ -176,6 +176,37 @@ class TerminalTextTest {
     }
 
     @Test
+    fun `wrapping prefers path separators and keeps file line together`() {
+        val path = "/home/texlive/2026/texmf-dist/tex/latex/base/article.cls:302"
+        val expected =
+            listOf(
+                "/home/texlive/2026/texmf-dist/",
+                "tex/latex/base/article.cls:302",
+            )
+        assertEquals(expected, TerminalText.wrap(path, 30))
+        assertEquals(expected, TerminalText.wrapPath(path, 30))
+        assertTrue(TerminalText.wrap(path, 30).all { line -> TerminalText.visibleWidth(line) <= 30 })
+
+        val boundary = "/base/article.cls:302"
+        assertEquals(
+            listOf("/base/", "article.cls:302"),
+            TerminalText.wrap(boundary, 20),
+        )
+        assertEquals(
+            listOf("/base/", "article.cls:302"),
+            TerminalText.wrapPath(boundary, 20),
+        )
+        assertEquals(
+            listOf("C:\\tex\\", "article.cls:302"),
+            TerminalText.wrap("C:\\tex\\article.cls:302", 16),
+        )
+        assertEquals(
+            listOf("C:\\tex\\", "article.cls:302"),
+            TerminalText.wrapPath("C:\\tex\\article.cls:302", 16),
+        )
+    }
+
+    @Test
     fun `wrapping keeps hyperlinks balanced across lines`() {
         val open = "\u001B]8;;https://example.invalid/path\u001B\\"
         val close = "\u001B]8;;\u001B\\"

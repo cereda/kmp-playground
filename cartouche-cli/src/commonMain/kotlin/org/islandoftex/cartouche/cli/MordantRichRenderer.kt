@@ -8,6 +8,7 @@ import org.islandoftex.cartouche.FactResult
 import org.islandoftex.cartouche.InspectionDiagnostic
 import org.islandoftex.cartouche.QueryResult
 import org.islandoftex.cartouche.SourceExcerpt
+import org.islandoftex.cartouche.SourceLocation
 
 /**
  * Rich interactive renderer for Cartouche's structured query results.
@@ -23,6 +24,7 @@ internal class MordantRichRenderer(
     private val glyphs: TerminalGlyphs,
     private val wrapSimpleResults: Boolean,
     private val wrapMarker: String?,
+    private val sourceContextReader: SourceContextReader? = null,
 ) {
     /** Renders all result blocks with subtle headings for multi-result batches. */
     fun renderResults(results: List<QueryResult>): String {
@@ -107,19 +109,21 @@ internal class MordantRichRenderer(
         }
 
     private fun renderSourcePanel(result: QueryResult.Source): String {
+        val excerpt = result.excerpt
+        val context = sourceContext(excerpt)
         val content =
             buildString {
-                result.excerpt.location?.let { location ->
-                    append(
-                        theme.path(
-                            "${location.file}:${location.line}",
-                            location.file,
-                            dim = true,
-                        ),
-                    )
-                    append('\n')
+                excerpt.location?.let { location ->
+                    TerminalText.wrapPath("${location.file}:${location.line}", theme.contentWidth()).forEach { part ->
+                        append(theme.path(part, location.file, dim = true))
+                        append('\n')
+                    }
                 }
-                append(theme.dim(result.excerpt.text))
+                if (context != null) {
+                    append(renderSourceContext(context, excerpt))
+                } else {
+                    append(theme.dim(excerpt.text))
+                }
             }
         return theme.panel("Source: ${result.query.controlSequence}", content)
     }
@@ -374,6 +378,14 @@ internal class MordantRichRenderer(
                 )
             }
 
+            is FactResult.NotApplicable -> {
+                PanelRow(
+                    "${glyphs.notApplicable} $label",
+                    theme.dim("not applicable (${fact.message})"),
+                    theme.labelStyle,
+                )
+            }
+
             is FactResult.Failure -> {
                 PanelRow(
                     "${glyphs.failure} $label",
@@ -400,6 +412,14 @@ internal class MordantRichRenderer(
                 )
             }
 
+            is FactResult.NotApplicable -> {
+                PanelRow(
+                    "${glyphs.notApplicable} $label",
+                    theme.dim("not applicable (${fact.message})"),
+                    theme.labelStyle,
+                )
+            }
+
             is FactResult.Failure -> {
                 PanelRow(
                     "${glyphs.failure} $label",
@@ -415,7 +435,12 @@ internal class MordantRichRenderer(
     ): PanelRow =
         when (fact) {
             is FactResult.Success -> {
-                PanelRow("${glyphs.success} $label", sourceFactValue(fact.value), theme.labelStyle)
+                PanelRow(
+                    key = "${glyphs.success} $label",
+                    value = sourceFactValue(fact.value),
+                    keyStyle = theme.labelStyle,
+                    pathLocation = fact.value.location,
+                )
             }
 
             is FactResult.Unsupported -> {
@@ -423,6 +448,14 @@ internal class MordantRichRenderer(
                     "${glyphs.unsupported} $label",
                     theme.dim("unsupported (${fact.message})"),
                     theme.warningStyle,
+                )
+            }
+
+            is FactResult.NotApplicable -> {
+                PanelRow(
+                    "${glyphs.notApplicable} $label",
+                    theme.dim("not applicable (${fact.message})"),
+                    theme.labelStyle,
                 )
             }
 
@@ -436,20 +469,55 @@ internal class MordantRichRenderer(
         }
 
     private fun sourceFactValue(excerpt: SourceExcerpt): String {
-        val lines = mutableListOf<String>()
-        excerpt.location?.let { location ->
-            lines +=
-                theme.path(
-                    "${location.file}:${location.line}",
-                    location.file,
-                    dim = true,
-                )
-        }
-        val quoted =
+        val context = sourceContext(excerpt)
+        return if (context != null) {
+            renderSourceContext(context, excerpt)
+        } else {
             excerpt.text.lines().joinToString("\n") { line ->
                 theme.dim("${glyphs.verticalBar} $line")
             }
-        lines += quoted
+        }
+    }
+
+    private fun sourceContext(excerpt: SourceExcerpt): SourceContext? {
+        val location = excerpt.location ?: return null
+        return sourceContextReader?.context(location, excerpt.text)
+    }
+
+    private fun renderSourceContext(
+        context: SourceContext,
+        excerpt: SourceExcerpt,
+    ): String {
+        val location = excerpt.location ?: return theme.dim(excerpt.text)
+        val excerptLines = excerpt.text.lines()
+        val lastNumber = location.line + excerptLines.size - 1
+        val width =
+            maxOf(lastNumber, context.before.lastOrNull()?.number ?: 0, context.after.lastOrNull()?.number ?: 0)
+                .toString()
+                .length
+        val lines = mutableListOf<String>()
+
+        fun addLine(
+            number: Int?,
+            text: String,
+            defining: Boolean,
+        ) {
+            val marker = if (defining) ">" else " "
+            val numberText = number?.toString()?.padStart(width) ?: " ".repeat(width)
+            val rendered = "$marker $numberText ${glyphs.verticalBar} $text"
+            lines += if (defining) theme.accent(rendered) else theme.dim(rendered)
+        }
+        if (context.ellipsisBefore) {
+            lines += theme.dim("  ${" ".repeat(width)} ${glyphs.verticalBar} ...")
+        }
+        context.before.forEach { line -> addLine(line.number, line.text, defining = false) }
+        excerptLines.forEachIndexed { index, line ->
+            addLine(location.line + index, line, defining = index == 0)
+        }
+        context.after.forEach { line -> addLine(line.number, line.text, defining = false) }
+        if (context.ellipsisAfter) {
+            lines += theme.dim("  ${" ".repeat(width)} ${glyphs.verticalBar} ...")
+        }
         return lines.joinToString("\n")
     }
 
@@ -488,7 +556,20 @@ internal class MordantRichRenderer(
         return rows.joinToString("\n") { row ->
             val padding = " ".repeat(keyWidth - row.key.length)
             val styledKey = theme.style(row.keyStyle, row.key + padding)
-            val valueLines = TerminalText.wrap(row.value, valueWidth)
+            val valueLines =
+                buildList {
+                    row.pathLocation?.let { location ->
+                        TerminalText.wrapPath("${location.file}:${location.line}", valueWidth).forEach { part ->
+                            add(theme.path(part, location.file, dim = true))
+                        }
+                    }
+                    if (row.value.isNotEmpty()) {
+                        addAll(TerminalText.wrap(row.value, valueWidth))
+                    }
+                    if (isEmpty()) {
+                        add("")
+                    }
+                }
             buildString {
                 append(styledKey)
                 append("  ")
@@ -522,6 +603,7 @@ internal class MordantRichRenderer(
         val key: String,
         val value: String,
         val keyStyle: TextStyle,
+        val pathLocation: SourceLocation? = null,
     )
 
     private companion object {

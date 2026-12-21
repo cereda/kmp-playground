@@ -16,6 +16,10 @@ internal sealed interface ReplRead {
 
 /** Host line input for the line-oriented REPL. */
 internal interface ReplInput {
+    /** Whether both input and output are attached to an interactive terminal. */
+    val interactive: Boolean
+        get() = false
+
     fun readLine(): ReplRead
 }
 
@@ -24,6 +28,9 @@ internal class LazyReplInput(
     private val factory: () -> ReplInput,
 ) : ReplInput {
     private val delegate: ReplInput by lazy(LazyThreadSafetyMode.NONE) { factory() }
+
+    override val interactive: Boolean
+        get() = delegate.interactive
 
     override fun readLine(): ReplRead = delegate.readLine()
 }
@@ -109,12 +116,16 @@ internal sealed interface ReplOutcome {
 /** Headless line loop over injected input and line execution seams. */
 internal class ReplSession(
     private val input: ReplInput,
+    private val banner: (() -> Unit)? = null,
+    private val prompt: (() -> Unit)? = null,
     private val executeLine: (String) -> Int,
 ) {
     @Suppress("ReturnCount")
     fun run(): ReplOutcome {
         val exitCodes = mutableListOf<Int>()
+        banner?.invoke()
         while (true) {
+            prompt?.invoke()
             when (val read = input.readLine()) {
                 is ReplRead.Line -> {
                     val line = read.text.trim()

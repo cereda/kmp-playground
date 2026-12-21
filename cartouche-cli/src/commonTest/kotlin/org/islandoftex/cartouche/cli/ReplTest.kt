@@ -250,6 +250,101 @@ class ReplTest {
     }
 
     @Test
+    fun `interactive REPL shows a banner prompt and concise errors`() {
+        val executor = RecordingExecutor()
+        val result =
+            testCli(
+                "repl",
+                executor = executor,
+                replInput =
+                    interactiveReplInput(
+                        "unknown-command",
+                        "meaning foo",
+                        "exit",
+                    ),
+            )
+
+        result.requireStatus(2)
+        assertTrue(
+            result.stdout.startsWith(
+                "Cartouche REPL. Enter commands without the `cartouche` prefix.",
+            ),
+        )
+        assertContains(result.stdout, "Type `help` for commands, or `exit`/`quit` to leave.")
+        assertContains(result.stdout, "meaning: \\foo -> meaning")
+        assertEquals(3, Regex("cartouche> ").findAll(result.stdout).count())
+        assertContains(result.stderr, "no such subcommand")
+        assertContains(result.stderr, "unknown-command")
+        assertContains(result.stderr, "Type `help` to list commands.")
+        assertFalse(result.stderr.contains("Usage: cartouche"))
+        assertEquals(
+            listOf(Query.Meaning(ControlSequence("foo"))),
+            executor.requests.flatMap { request -> request.queries },
+        )
+    }
+
+    @Test
+    fun `interactive REPL help aliases print root and command help`() {
+        val executor = RecordingExecutor()
+        val result =
+            testCli(
+                "repl",
+                executor = executor,
+                replInput =
+                    interactiveReplInput(
+                        "help",
+                        "? inspect",
+                        "help meaning",
+                        "?",
+                        "exit",
+                    ),
+            )
+
+        result.requireStatus(0)
+        assertContains(result.stdout, "Usage: [<options>] <command> [<args>]...")
+        assertContains(result.stdout, "Usage: inspect")
+        assertContains(result.stdout, "Usage: meaning")
+        assertFalse(result.stdout.contains("Usage: cartouche"))
+        assertFalse(result.stdout.contains("repl"))
+        assertTrue(executor.requests.isEmpty())
+
+        val unknown =
+            testCli(
+                "repl",
+                executor = executor,
+                replInput = interactiveReplInput("help nope", "meaning --bad foo", "exit"),
+            )
+        unknown.requireStatus(2)
+        assertContains(unknown.stderr, "no such subcommand")
+        assertContains(unknown.stderr, "nope")
+        assertContains(unknown.stderr, "Type `help` to list commands.")
+        assertContains(unknown.stderr, "Usage: meaning")
+        assertFalse(unknown.stderr.contains("Usage: cartouche meaning"))
+    }
+
+    @Test
+    fun `headless REPL stays silent and unchanged`() {
+        val result =
+            testCli(
+                "repl",
+                executor = RecordingExecutor(),
+                replInput =
+                    scriptedReplInput(
+                        "help",
+                        "unknown-command",
+                        "meaning foo",
+                    ),
+            )
+
+        result.requireStatus(2)
+        assertFalse(result.stdout.contains("Cartouche REPL"))
+        assertFalse(result.stdout.contains("cartouche> "))
+        assertContains(result.stdout, "meaning: \\foo -> meaning")
+        assertContains(result.stderr, "no such subcommand")
+        assertFalse(result.stderr.contains("Type `help` to list commands."))
+    }
+
+    @Test
     fun `repl treats malformed UTF-8 and read failures as fatal usage errors`() {
         val malformedExecutor = RecordingExecutor()
         val malformed =

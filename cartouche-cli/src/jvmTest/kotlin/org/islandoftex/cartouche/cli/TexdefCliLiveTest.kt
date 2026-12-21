@@ -53,14 +53,15 @@ class TexdefCliLiveTest {
                 presentation = MordantCliPresentation(terminalInterface = recorder),
             )
 
-        result.requireStatus(1)
+        result.requireStatus(0)
         val lines = result.stdout.lines()
         assertTrue(lines.all { line -> line.length <= 100 }, "lines=$lines")
         assertContains(result.stdout, "Inspect: \\section")
         assertContains(result.stdout, "meaning")
+        assertContains(result.stdout, "not applicable (control sequence does not define a value.)")
         assertContains(result.stdout, "origin")
         assertContains(result.stdout, "source")
-        assertContains(result.stdout, "failure (not-found)")
+        assertFalse(result.stdout.contains("failure ("))
         assertFalse(result.stderr.contains("failure ("))
     }
 

@@ -4,8 +4,10 @@ package org.islandoftex.cartouche.cli
 import java.io.ByteArrayInputStream
 import java.nio.file.Files
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -230,10 +232,52 @@ class JvmMainTest {
         assertEquals(0, cacheResolutions)
     }
 
+    @Test
+    fun `cache commands resolve the provider-backed default directory`() {
+        val directory = Files.createTempDirectory("cartouche-cache-provider")
+        try {
+            val command =
+                CartoucheCli(
+                    executor = RecordingExecutor(),
+                    version = "1.2.3",
+                    cacheDirectoryProvider = { directory.toString() },
+                    replInput = scriptedReplInput(),
+                )
+            val result = command.testWithCartoucheExitCodes(listOf("cache", "status"))
+            result.requireStatus(0)
+            assertContains(result.stdout, "directory: $directory")
+            assertContains(result.stdout, "available: true")
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `JVM console interactivity uses isTerminal when available`() {
+        assertFalse(jvmConsoleInteractive(null))
+        assertTrue(jvmConsoleInteractive(LegacyJvmConsole()))
+        assertFalse(jvmConsoleInteractive(TerminalJvmConsole(false)))
+        assertTrue(jvmConsoleInteractive(TerminalJvmConsole(true)))
+        assertTrue(jvmConsoleInteractive(ThrowingJvmConsole()))
+        assertFalse(JvmReplInput(ByteArrayInputStream("exit\n".toByteArray())).interactive)
+    }
+
     private fun successfulProcessCommand(): Pair<String, List<String>> =
         if (System.getProperty("os.name").orEmpty().contains("win", ignoreCase = true)) {
             "cmd.exe" to listOf("/c", "exit 0")
         } else {
             "/bin/sh" to listOf("-c", "exit 0")
         }
+}
+
+internal class LegacyJvmConsole
+
+internal class TerminalJvmConsole(
+    private val terminal: Boolean,
+) {
+    fun isTerminal(): Boolean = terminal
+}
+
+internal class ThrowingJvmConsole {
+    fun isTerminal(): Boolean = error("not a terminal")
 }

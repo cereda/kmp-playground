@@ -422,7 +422,7 @@ private fun mix(
     value: ULong,
 ): ULong = (hash xor value) * FNV_PRIME
 
-internal const val KEY_SCHEMA: String = "cartouche-cache-key/3"
+internal const val KEY_SCHEMA: String = "cartouche-cache-key/4"
 private const val FNV_OFFSET: ULong = 0xcbf29ce484222325uL
 private const val FNV_PRIME: ULong = 0x100000001b3uL
 private const val BYTE_MASK: ULong = 0xFFuL

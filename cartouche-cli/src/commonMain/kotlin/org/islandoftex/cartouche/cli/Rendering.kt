@@ -226,6 +226,7 @@ private fun renderFact(
     when (fact) {
         is FactResult.Success -> "$indent$label: ${renderSuccess(fact.value)}"
         is FactResult.Unsupported -> "$indent$label: unsupported (${fact.message})"
+        is FactResult.NotApplicable -> "$indent$label: not applicable (${fact.message})"
         is FactResult.Failure -> "$indent$label: ${renderDiagnostic(fact.diagnostic, "failure")}"
     }
 
@@ -237,6 +238,7 @@ private fun renderOriginFact(
     when (fact) {
         is FactResult.Success -> "$indent$label: ${fact.value.path}"
         is FactResult.Unsupported -> "$indent$label: unsupported (${fact.message})"
+        is FactResult.NotApplicable -> "$indent$label: not applicable (${fact.message})"
         is FactResult.Failure -> "$indent$label: ${renderDiagnostic(fact.diagnostic, "failure")}"
     }
 
@@ -248,6 +250,7 @@ private fun renderSourceFact(
     when (fact) {
         is FactResult.Success -> renderSource("$indent$label", fact.value)
         is FactResult.Unsupported -> "$indent$label: unsupported (${fact.message})"
+        is FactResult.NotApplicable -> "$indent$label: not applicable (${fact.message})"
         is FactResult.Failure -> "$indent$label: ${renderDiagnostic(fact.diagnostic, "failure")}"
     }
 
@@ -637,6 +640,11 @@ private fun <T> factJson(
 
             is FactResult.Unsupported -> {
                 put("status", "unsupported")
+                put("message", fact.message)
+            }
+
+            is FactResult.NotApplicable -> {
+                put("status", "not-applicable")
                 put("message", fact.message)
             }
 

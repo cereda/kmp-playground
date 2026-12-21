@@ -192,9 +192,24 @@ public class TexdefBackend(
                     Query.Value(query.controlSequence),
                 )
         ) {
-            is QueryResult.Value -> FactResult.Success(result.text)
-            is QueryResult.Failure -> result.toFactResult()
-            else -> malformedFact()
+            is QueryResult.Value -> {
+                FactResult.Success(result.text)
+            }
+
+            is QueryResult.Failure -> {
+                if (
+                    result.diagnostic.kind == InspectionFailureKind.NOT_FOUND &&
+                    result.diagnostic.message.contains(NO_VALUE_DIAGNOSTIC)
+                ) {
+                    FactResult.NotApplicable(NO_VALUE_APPLICABILITY_MESSAGE)
+                } else {
+                    result.toFactResult()
+                }
+            }
+
+            else -> {
+                malformedFact()
+            }
         }
 
     private fun inspectOrigin(
@@ -256,6 +271,11 @@ public class TexdefBackend(
                 exitCode = null,
             ),
         )
+
+    private companion object {
+        const val NO_VALUE_DIAGNOSTIC = "Given command sequence does not contain a value."
+        const val NO_VALUE_APPLICABILITY_MESSAGE = "control sequence does not define a value."
+    }
 
     private fun unsupported(
         query: Query<*>,

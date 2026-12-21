@@ -184,6 +184,61 @@ class TexdefBackendTest {
     }
 
     @Test
+    fun `inspect reports a not-applicable value while direct value remains not found`() {
+        val runner =
+            ProcessRunner { command ->
+                when {
+                    "--value" in command.arguments -> {
+                        ProcessResult(
+                            0,
+                            "\\the\\section:\n",
+                            "\n\\the\\section:\nError: Given command sequence does not contain a value.\n\n",
+                        )
+                    }
+
+                    "--Find" in command.arguments -> {
+                        ProcessResult(0, "\\section first defined in \"/tex/base/article.cls\".", "")
+                    }
+
+                    "--source" in command.arguments -> {
+                        ProcessResult(
+                            0,
+                            "% /tex/base/article.cls, line 10:\n\\newcommand\\section{}",
+                            "",
+                        )
+                    }
+
+                    else -> {
+                        ProcessResult(0, "\\section:\nmacro:->section", "")
+                    }
+                }
+            }
+        val backend = TexdefBackend(runner)
+        val session = session(TeXTarget.LaTeX())
+
+        val inspect =
+            assertIs<QueryResult.Inspect>(
+                backend.execute(session, Query.Inspect(ControlSequence("section"))),
+            )
+
+        assertEquals("macro:->section", assertIs<FactResult.Success<String>>(inspect.meaning).value)
+        assertEquals(
+            FactResult.NotApplicable("control sequence does not define a value."),
+            inspect.value,
+        )
+        assertIs<FactResult.Success<org.islandoftex.cartouche.DefinitionOrigin>>(inspect.origin)
+        assertIs<FactResult.Success<org.islandoftex.cartouche.SourceExcerpt>>(inspect.source)
+        assertFalse(inspect.hasFailure)
+
+        val value =
+            assertIs<QueryResult.Failure>(
+                backend.execute(session, Query.Value(ControlSequence("section"))),
+            )
+        assertEquals(InspectionFailureKind.NOT_FOUND, value.diagnostic.kind)
+        assertTrue(value.diagnostic.message.contains("does not contain a value"))
+    }
+
+    @Test
     fun `an inspect query retains an actual fact failure`() {
         val runner =
             ProcessRunner { command ->

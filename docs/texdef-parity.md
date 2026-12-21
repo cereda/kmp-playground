@@ -94,8 +94,8 @@ prerequisites fail the contract instead of silently skipping the comparisons.
 | CAP-EDITOR | Select an editor command | `--editor` | Out of scope | Editor selection is a CLI concern, not an inspection-library concern; the CLI exposes `--editor` and repeatable `--editor-argument`. |
 | CAP-HELP | Print command help | `--help`, `-h` | Equivalent | The CLI provides `--help` and command-specific help without invoking a backend or TeX. |
 | CAP-MULTIPLE-NAMES | Inspect several names in one invocation | repeated command-name arguments | Equivalent | Target-scoped `InspectionScope.executeAll` preserves query order and returns one result per query. |
-| CAP-INSPECT-COMPOSITE | Inspect all applicable facts | unavailable | First-party extension | `Query.Inspect` returns meaning, value, origin, and source in that order and retains partial facts. |
-| CAP-UNSUPPORTED-FACTS | Distinguish unsupported facts from failures | unavailable | First-party extension | `FactResult.Unsupported` is distinct from `FactResult.Failure`; inside a composite result, only an actual fact failure makes a containing report's `hasFailure` true. A whole unsupported query is a top-level failure. |
+| CAP-INSPECT-COMPOSITE | Inspect all applicable facts | unavailable | First-party extension | `Query.Inspect` returns meaning, value, origin, and source in that order and retains partial facts. A defined control sequence without a value reports the inspect value fact as `FactResult.NotApplicable`; a direct `Query.Value` for it remains a `NOT_FOUND` failure. |
+| CAP-UNSUPPORTED-FACTS | Distinguish unsupported, not-applicable, and failure facts | unavailable | First-party extension | `FactResult.Unsupported`, `FactResult.NotApplicable`, and `FactResult.Failure` are distinct; inside a composite result, only an actual fact failure makes a containing report's `hasFailure` true. A whole unsupported query is a top-level failure. |
 | CAP-MISSING-ASSET | Distinguish unavailable assets | compile diagnostics | First-party extension | `InspectionFailureKind.MISSING_ASSET` distinguishes missing files and dependencies from other failures. |
 | CAP-REGISTER-ALIASES | Inspect allocated register aliases | command-name argument | Equivalent | Allocated `count`, `dimen`, `skip`, `muskip`, and character aliases expose their values. |
 | CAP-EXTENSION-DIRECT-REGISTER | Inspect direct numeric register operands | unavailable | First-party extension | `count`, `dimen`, `skip`, and `muskip` operands are supported in TeX's valid `0..32767` range. |
@@ -124,9 +124,10 @@ argument.
 `InspectionFailureKind.UNSUPPORTED` is used when a whole query cannot be
 represented by the selected backend. Such a query is a top-level
 `QueryResult.Failure` and contributes to `hasFailure`. Within a composite
-result, `FactResult.Unsupported` identifies only the unavailable fact and
-does not contribute to `hasFailure`. Neither form is silently converted to a
-guessed value.
+result, `FactResult.Unsupported` identifies only the unavailable fact,
+`FactResult.NotApplicable` identifies a fact that does not apply to the
+definition, and neither contributes to `hasFailure`. None of these forms is
+silently converted to a guessed value.
 
 ## Definition-catalog contract
 

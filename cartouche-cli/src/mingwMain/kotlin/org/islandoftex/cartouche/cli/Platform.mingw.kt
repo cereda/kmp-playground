@@ -26,6 +26,7 @@ import platform.windows.FILE_SHARE_DELETE
 import platform.windows.FILE_SHARE_READ
 import platform.windows.FILE_SHARE_WRITE
 import platform.windows.GENERIC_READ
+import platform.windows.GetConsoleMode
 import platform.windows.GetConsoleOutputCP
 import platform.windows.GetExitCodeProcess
 import platform.windows.GetLastError
@@ -134,6 +135,10 @@ internal object MingwRequestFileSystem : RequestFileSystem {
 }
 
 internal class MingwReplInput : ReplInput {
+    override val interactive: Boolean =
+        isConsoleHandle(GetStdHandle(STD_INPUT_HANDLE)) &&
+            isConsoleHandle(GetStdHandle(STD_OUTPUT_HANDLE))
+
     private val delegate =
         BufferedLineReplInput {
             val handle = GetStdHandle(STD_INPUT_HANDLE)
@@ -167,6 +172,16 @@ internal class MingwReplInput : ReplInput {
         }
 
     override fun readLine(): ReplRead = delegate.readLine()
+
+    private fun isConsoleHandle(handle: platform.windows.HANDLE?): Boolean {
+        if (handle == null || handle == INVALID_HANDLE_VALUE) {
+            return false
+        }
+        return memScoped {
+            val mode = alloc<UIntVar>()
+            GetConsoleMode(handle, mode.ptr) != 0
+        }
+    }
 
     private companion object {
         const val BYTE_MASK = 0xFF

@@ -135,8 +135,18 @@ class ApiContractTest {
                 source = FactResult.Unsupported("not available"),
             )
 
+        val notApplicable =
+            QueryResult.Inspect(
+                query = Query.Inspect(ControlSequence("par")),
+                meaning = FactResult.Success("macro:->..."),
+                value = FactResult.NotApplicable("control sequence does not define a value."),
+                origin = FactResult.Unsupported("not available"),
+                source = FactResult.Success(SourceExcerpt("source", null)),
+            )
+
         assertTrue(inspect.hasFailure)
         assertFalse(unsupported.hasFailure)
+        assertFalse(notApplicable.hasFailure)
         assertTrue(
             QueryResult
                 .Failure(

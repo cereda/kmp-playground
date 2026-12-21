@@ -51,7 +51,7 @@ internal class CartoucheCli(
         cacheProvider?.invoke() ?: explicitCacheDirectory
     }
     internal val cacheOperations: CacheOperations by lazy(LazyThreadSafetyMode.NONE) {
-        cacheOperationsOverride ?: DefaultCacheOperations(cacheDirectory)
+        cacheOperationsOverride ?: DefaultCacheOperations(this.cacheDirectory)
     }
     internal val cliVersion: String = version
     internal val globalOptions by CliGlobalOptions()
@@ -535,7 +535,30 @@ internal class ReplCommand(
         if (globalOptions.hasExplicitOptions() || root.globalOptions.hasExplicitOptions()) {
             usageError("The repl command does not accept invocation-level options.")
         }
-        when (val outcome = ReplSession(root.replInput, ::executeReplLine).run()) {
+        val input = root.replInput
+        val interactive = input.interactive
+        val outcome =
+            ReplSession(
+                input = input,
+                executeLine = ::executeReplLine,
+                banner =
+                    if (interactive) {
+                        {
+                            echo("Cartouche REPL. Enter commands without the `cartouche` prefix.")
+                            echo("Type `help` for commands, or `exit`/`quit` to leave.")
+                            echo("")
+                        }
+                    } else {
+                        null
+                    },
+                prompt =
+                    if (interactive) {
+                        { echo("cartouche> ", trailingNewline = false) }
+                    } else {
+                        null
+                    },
+            ).run()
+        when (outcome) {
             is ReplOutcome.Fatal -> {
                 fail(CliFailureException(ExitCode.USAGE, outcome.message))
             }
@@ -549,12 +572,31 @@ internal class ReplCommand(
     }
 
     private fun executeReplLine(line: String): Int {
-        val tokens =
+        val rawTokens =
             try {
                 CommandLineParser.tokenize(line)
             } catch (failure: CliktError) {
-                echo(failure.message ?: "The repl line could not be parsed.", true)
+                val message = failure.message ?: "The repl line could not be parsed."
+                echo(if (interactive) formatInteractiveMessage(message) else message, true)
                 return ExitCode.USAGE.code
+            }
+        val tokens =
+            if (interactive && rawTokens.firstOrNull()?.let { it in INTERACTIVE_HELP_ALIASES } == true) {
+                when {
+                    rawTokens.size == 1 -> {
+                        listOf("--help")
+                    }
+
+                    rawTokens[1] in root.registeredSubcommandNames() -> {
+                        rawTokens.drop(1) + "--help"
+                    }
+
+                    else -> {
+                        rawTokens.drop(1)
+                    }
+                }
+            } else {
+                rawTokens
             }
         val preParsed = PreParsedPackageOptions()
         val remaining = preprocessArguments(tokens, preParsed)
@@ -562,11 +604,44 @@ internal class ReplCommand(
         lineCommand.configureContext {
             echoMessage = { _, message, err, trailingNewline ->
                 if (message != null) {
-                    this@ReplCommand.echo(message, err, trailingNewline)
+                    val text = message.toString()
+                    val formatted = if (interactive) formatInteractiveMessage(text) else text
+                    this@ReplCommand.echo(formatted, err, trailingNewline)
                 }
             }
         }
         return executeCliCommand(lineCommand, remaining)
+    }
+
+    private val interactive: Boolean
+        get() = root.replInput.interactive
+
+    private fun formatInteractiveMessage(message: String): String {
+        val lines = message.lines()
+        val usage = lines.firstOrNull { line -> line.startsWith("Usage: cartouche") }
+        val error = lines.firstOrNull { line -> line.startsWith("Error:") }
+        return when {
+            error != null && error.contains("no such subcommand") -> {
+                "$error\nType `help` to list commands."
+            }
+
+            error != null && usage != null -> {
+                val commandUsage = usage.removePrefix("Usage: cartouche ")
+                "$error\nUsage: $commandUsage"
+            }
+
+            usage != null -> {
+                message.replaceFirst("Usage: cartouche ", "Usage: ")
+            }
+
+            else -> {
+                message
+            }
+        }
+    }
+
+    private companion object {
+        val INTERACTIVE_HELP_ALIASES: Set<String> = setOf("help", "?")
     }
 }
 

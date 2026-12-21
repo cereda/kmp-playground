@@ -349,6 +349,16 @@ class InspectionCacheTest {
             )
         assertTrue(shouldCache(pgf))
         assertFalse(shouldCache(pgf.copy(origin = FactResult.Failure(missing))))
+
+        val notApplicable =
+            QueryResult.Inspect(
+                Query.Inspect(ControlSequence("par")),
+                FactResult.Success("meaning"),
+                FactResult.NotApplicable("value not applicable"),
+                FactResult.Success(DefinitionOrigin("defs.tex", "/tex/defs.tex")),
+                FactResult.Success(SourceExcerpt("src")),
+            )
+        assertTrue(shouldCache(notApplicable))
     }
 
     @Test

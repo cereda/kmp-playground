@@ -1270,6 +1270,39 @@ class CommandsTest {
     }
 
     @Test
+    fun `inspect reports a not-applicable value without failing`() {
+        val executor =
+            RecordingExecutor(
+                responder = { query ->
+                    val inspect = assertIs<Query.Inspect>(query)
+                    QueryResult.Inspect(
+                        query = inspect,
+                        meaning = FactResult.Success("macro:->\\par"),
+                        value = FactResult.NotApplicable("control sequence does not define a value."),
+                        origin = FactResult.Success(definitionOrigin()),
+                        source = FactResult.Success(sourceExcerpt()),
+                    )
+                },
+            )
+        val result = testCli("inspect par", executor = executor)
+        result.requireStatus(0)
+        assertContains(
+            result.stdout,
+            "value: not applicable (control sequence does not define a value.)",
+        )
+        assertContains(result.stdout, "meaning: macro:->\\par")
+
+        val json = testCli("--output json inspect par", executor = executor)
+        json.requireStatus(0)
+        assertContains(json.stdout, "\"status\":\"success\"")
+        assertContains(
+            json.stdout,
+            "\"value\":{\"status\":\"not-applicable\"," +
+                "\"message\":\"control sequence does not define a value.\"}",
+        )
+    }
+
+    @Test
     fun `JSON rendering covers every result type`() {
         val executor = RecordingExecutor()
         val result = testCli("--output json inspect foo", executor = executor)

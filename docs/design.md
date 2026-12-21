@@ -445,6 +445,10 @@ public sealed interface FactResult<out T> {
         public val message: String,
     ) : FactResult<Nothing>
 
+    public data class NotApplicable(
+        public val message: String,
+    ) : FactResult<Nothing>
+
     public data class Failure(
         public val diagnostic: InspectionDiagnostic,
     ) : FactResult<Nothing>
@@ -465,13 +469,19 @@ public data class Inspect(
 
 The property order is normative: meaning, value, origin, source. `inspect`
 requests all applicable facts in that order. A backend returns every fact it
-can establish and marks only the unavailable fact as unsupported. An actual
+can establish, marks a capability it deliberately does not provide as
+unsupported, and marks a fact that does not apply to the inspected definition
+as not applicable. For example, a defined control sequence without a value
+produces `FactResult.NotApplicable` for the inspect value fact, while a direct
+`Query.Value` for the same sequence remains a `NOT_FOUND` failure. An actual
 failure in one fact does not erase the other facts.
 
-`Unsupported` and `Failure` are deliberately different:
+`Unsupported`, `NotApplicable`, and `Failure` are deliberately different:
 
 - `FactResult.Unsupported` means the selected backend deliberately does not
   provide that capability;
+- `FactResult.NotApplicable` means the fact does not apply to the inspected
+  definition;
 - `FactResult.Failure` means the backend tried to obtain the fact and failed.
 
 Only `FactResult.Failure` contributes to `hasFailure`. This applies to the
@@ -1150,9 +1160,11 @@ dependency of any required task.
   invalidation, cache status/clear/prune text, JSON, and progress behavior,
   Unicode policy parsing and encoding detection, glyph fallbacks, delayed
   animation cleanup, rounded panels, ruled catalog tables, source and
-  environment panels, status glyphs, clickable paths, inline interactive failures,
-  Windows UTF-8 stream decisions, golden snapshots for decorated, ASCII, pipe,
-  and JSON modes, backend reuse, exact-key invocation memoization, in-flight
+  environment panels, interactive source context, path-aware wrapping, status
+  glyphs, clickable paths, inline interactive failures, interactive REPL
+  banner/help/error formatting, Windows UTF-8 stream decisions, golden snapshots
+  for decorated, ASCII, pipe, and JSON modes, backend reuse, exact-key invocation
+  memoization, in-flight
   deduplication, and distinct-session isolation. Native-host tests additionally
   cover strict UTF-8 request decoding, POSIX file and standard-input byte
   boundaries, missing/invalid paths, editor exit-status mapping and launch
@@ -1352,15 +1364,29 @@ simple `meaning`, `value`, and `origin` results: `auto` wraps rich interactive
 text, `always` also wraps piped text, and `never` preserves one logical line.
 Display-inserted wraps end with a dim accent `↵` or `...` fallback unless
 `--no-wrap-marker` is set; panels and tables keep their structured wrapping and
-JSON is unaffected.
+JSON is unaffected. Path wrapping prefers breaks after `/` or `\` and keeps
+`file:line` together where the segment fits.
 
 Interactive text renders rounded outer key/value panels for `version`,
 `capabilities`, `metadata`, and `inspect`, source panels, environment endpoint
 panels, a PGF resolve panel, ruled definition-catalog tables, subtle multi-name
 headings, clickable paths, status glyphs, and compact failure panels rendered
-once with their result order. Non-interactive text keeps its stable plain form
-and JSON keeps its versioned schema. `completion bash|zsh|fish` uses Clikt's completion generator
-over the same command declarations and never runs the backend or TeX.
+once with their result order. Interactive source excerpts may read the cited
+source file from the host filesystem, bounded by file size and cached per file:
+when the recovered excerpt matches the file, they show two lines before and
+three lines after the defining line, mark the defining line with `>`, and use
+`...` when surrounding lines are truncated. Unavailable, mismatched, or
+oversized files fall back to the exact backend excerpt. This context is
+presentation-only and does not alter `SourceExcerpt`, JSON, non-interactive
+text, `definitions --detail full`, or `texdef` parity. Non-interactive text
+keeps its stable plain form and JSON keeps its versioned schema.
+
+When both standard input and standard output are terminals, `cartouche repl`
+shows a banner and `cartouche> ` prompt, recognizes `help`, `?`, and
+`help COMMAND`, and formats errors concisely. Piped, redirected, and scripted
+repl sessions remain silent and unchanged. `completion bash|zsh|fish` uses
+Clikt's completion generator over the same command declarations and never runs
+the backend or TeX.
 
 ## Compatibility
 

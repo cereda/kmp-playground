@@ -88,7 +88,31 @@ internal class JvmReplInput(
             }
         }
 
+    override val interactive: Boolean = input === System.`in` && jvmConsoleInteractive(System.console())
+
     override fun readLine(): ReplRead = delegate.readLine()
+}
+
+/**
+ * Returns whether the JVM console is attached to a terminal.
+ *
+ * JDK 22 and newer expose `Console.isTerminal()` because the console may be
+ * present even when its streams are redirected; older JDKs only return a
+ * console when a terminal is attached.
+ */
+internal fun jvmConsoleInteractive(console: Any?): Boolean {
+    if (console == null) {
+        return false
+    }
+    val terminal =
+        try {
+            console.javaClass.getMethod("isTerminal").invoke(console) as? Boolean
+        } catch (_: ReflectiveOperationException) {
+            null
+        } catch (_: SecurityException) {
+            null
+        }
+    return terminal ?: true
 }
 
 internal class JvmEditorLauncher : EditorLauncher {

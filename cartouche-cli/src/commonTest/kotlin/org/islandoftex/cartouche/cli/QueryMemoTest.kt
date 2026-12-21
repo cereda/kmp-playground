@@ -192,6 +192,15 @@ class QueryMemoTest {
 
         val inspect = QueryResult.Inspect(Query.Inspect(sequence), success, success, unsupported, notFound)
         assertTrue(memoizableQueryResult(inspect))
+        assertTrue(
+            memoizableQueryResult(
+                inspect.copy(
+                    value = FactResult.NotApplicable("value not applicable"),
+                    origin = FactResult.NotApplicable("origin not applicable"),
+                    source = FactResult.NotApplicable("source not applicable"),
+                ),
+            ),
+        )
         assertFalse(
             memoizableQueryResult(
                 inspect.copy(origin = toolError),

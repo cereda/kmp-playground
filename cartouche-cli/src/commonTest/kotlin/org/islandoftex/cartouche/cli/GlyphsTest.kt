@@ -33,6 +33,8 @@ class GlyphsTest {
         assertEquals("!", ascii.partial)
         assertEquals("◌", unicode.unsupported)
         assertEquals("-", ascii.unsupported)
+        assertEquals("∅", unicode.notApplicable)
+        assertEquals("-", ascii.notApplicable)
         assertEquals("+", ascii.topLeft)
         assertEquals("+", ascii.topRight)
         assertEquals("+", ascii.bottomLeft)
@@ -56,6 +58,7 @@ class GlyphsTest {
             "✗",
             "⚠",
             "◌",
+            "∅",
         ).forEach { glyph -> assertTrue(probe.contains(glyph), "missing $glyph") }
         assertEquals(TerminalGlyphs.BRAILLE_SPINNER_FRAMES, "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏")
         assertEquals(TerminalGlyphs.ASCII_SPINNER_FRAMES, "|/-\\")
