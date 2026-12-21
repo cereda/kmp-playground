@@ -531,6 +531,21 @@ class TreasureMapInspectionCacheTest {
     }
 
     @Test
+    fun `operations on an absent cache degrade and disk size ignores directories`() {
+        val files = SynchronizedFileSystem(FakeFileSystem())
+        val cache = cache(files)
+        assertEquals(0, cache.invalidate(sequence))
+        assertEquals(0, cache.prune())
+        assertFalse(cache.contains(sequence))
+        assertEquals(0, cache.size)
+        assertEquals(0L, cache.diskSize())
+
+        files.createDirectories("/cache/nested".toPath())
+        writeFile(files, "/cache/nested/entry", "12345")
+        assertEquals(5L, cache.diskSize())
+    }
+
+    @Test
     fun `cache requires a nonblank directory`() {
         kotlin.test.assertFailsWith<IllegalArgumentException> {
             TreasureMapInspectionCache(" ")

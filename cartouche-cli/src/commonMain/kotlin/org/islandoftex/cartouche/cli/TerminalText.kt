@@ -44,36 +44,53 @@ internal object TerminalText {
     fun wrap(
         text: String,
         width: Int,
-    ): List<String> {
-        val maximum = width.coerceAtLeast(1)
-        return if (text.isEmpty()) {
-            listOf("")
-        } else {
-            val parsed = parseGlyphs(text)
-            if (parsed.glyphs.isEmpty()) {
-                listOf(text)
-            } else {
-                renderLines(wrapGlyphs(parsed.glyphs, maximum), parsed.trailing)
-            }
-        }
-    }
+    ): List<String> = wrapDetailed(text, width).map { line -> line.text }
 
     /** Prepends [prefix] and wraps [payload] with continuation lines aligned under it. */
     fun wrapWithHangingIndent(
         prefix: String,
         payload: String,
         width: Int,
+        marker: String = "",
     ): String {
         val indent = visibleWidth(prefix)
-        val available = (width - indent).coerceAtLeast(1)
-        val lines = wrap(payload, available)
+        val markerWidth = visibleWidth(marker)
+        val available = (width - indent - markerWidth).coerceAtLeast(1)
+        val lines = wrapDetailed(payload, available)
         return buildString {
             append(prefix)
-            append(lines.first())
+            append(lines.first().text)
+            if (lines.first().wrapped) {
+                append(marker)
+            }
             lines.drop(1).forEach { line ->
                 append('\n')
                 append(" ".repeat(indent))
-                append(line)
+                append(line.text)
+                if (line.wrapped) {
+                    append(marker)
+                }
+            }
+        }
+    }
+
+    private fun wrapDetailed(
+        text: String,
+        width: Int,
+    ): List<WrappedText> {
+        val maximum = width.coerceAtLeast(1)
+        return if (text.isEmpty()) {
+            listOf(WrappedText("", wrapped = false))
+        } else {
+            val parsed = parseGlyphs(text)
+            if (parsed.glyphs.isEmpty()) {
+                listOf(WrappedText(text, wrapped = false))
+            } else {
+                val lines = wrapGlyphs(parsed.glyphs, maximum)
+                val rendered = renderLines(lines, parsed.trailing)
+                rendered.mapIndexed { index, line ->
+                    WrappedText(line, lines[index].wrapped)
+                }
             }
         }
     }
@@ -91,6 +108,12 @@ internal object TerminalText {
     private data class WrappedLine(
         val glyphs: List<Glyph>,
         val trailing: String,
+        val wrapped: Boolean,
+    )
+
+    private data class WrappedText(
+        val text: String,
+        val wrapped: Boolean,
     )
 
     private fun parseGlyphs(text: String): ParsedGlyphs {
@@ -126,8 +149,8 @@ internal object TerminalText {
         val trailing = StringBuilder()
         var visible = 0
 
-        fun flush() {
-            lines += WrappedLine(current.toList(), trailing.toString())
+        fun flush(wrapped: Boolean = false) {
+            lines += WrappedLine(current.toList(), trailing.toString(), wrapped)
             current = mutableListOf()
             trailing.clear()
             visible = 0
@@ -141,7 +164,7 @@ internal object TerminalText {
             }
             if (visible == width && glyph.char == ' ') {
                 trailing.append(glyph.prefix)
-                flush()
+                flush(wrapped = true)
                 return@forEach
             }
             if (visible == width) {
@@ -156,12 +179,12 @@ internal object TerminalText {
                     val dropped = current[breakIndex]
                     val tail = current.subList(breakIndex + 1, current.size).toMutableList()
                     trailing.append(dropped.prefix)
-                    lines += WrappedLine(head, trailing.toString())
+                    lines += WrappedLine(head, trailing.toString(), wrapped = true)
                     trailing.clear()
                     current = tail
                     visible = tail.size
                 } else {
-                    lines += WrappedLine(current.toList(), trailing.toString())
+                    lines += WrappedLine(current.toList(), trailing.toString(), wrapped = true)
                     current = mutableListOf()
                     trailing.clear()
                     visible = 0

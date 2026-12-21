@@ -70,6 +70,7 @@ class CommandsTest {
         assertContains(result.stdout, "--animation")
         assertContains(result.stdout, "--unicode")
         assertContains(result.stdout, "--wrap")
+        assertContains(result.stdout, "--no-wrap-marker")
         val subcommandHelp = testCli("meaning --help")
         subcommandHelp.requireStatus(0)
         assertContains(subcommandHelp.stdout, "--temporary-directory")
@@ -181,6 +182,23 @@ class CommandsTest {
             presentation = byDefault,
         ).requireStatus(0)
         assertEquals(WrapPolicy.AUTO, byDefault.resultOptions.single().wrap)
+        assertTrue(byDefault.resultOptions.single().wrapMarker)
+
+        val markerBefore = RecordingPresentation()
+        testCli(
+            "--no-wrap-marker meaning foo",
+            executor = RecordingExecutor(),
+            presentation = markerBefore,
+        ).requireStatus(0)
+        assertFalse(markerBefore.resultOptions.single().wrapMarker)
+
+        val markerAfter = RecordingPresentation()
+        testCli(
+            "meaning foo --no-wrap-marker",
+            executor = RecordingExecutor(),
+            presentation = markerAfter,
+        ).requireStatus(0)
+        assertFalse(markerAfter.resultOptions.single().wrapMarker)
     }
 
     @Test
@@ -362,6 +380,7 @@ class CommandsTest {
             assertContains(result.stdout, "animation")
             assertContains(result.stdout, "unicode")
             assertContains(result.stdout, "wrap")
+            assertContains(result.stdout, "no-wrap-marker")
             assertTrue(result.stdout.isNotBlank())
             assertTrue(executor.requests.isEmpty())
             assertTrue(presentation.progressMessages.isEmpty())

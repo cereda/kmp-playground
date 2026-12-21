@@ -258,6 +258,161 @@ class MordantRichPresentationTest {
     }
 
     @Test
+    @Suppress("LongMethod")
+    fun `rich panels cover unsupported source facts and failure endpoint variants`() {
+        val inspect =
+            QueryResult.Inspect(
+                query = Query.Inspect(ControlSequence("section")),
+                meaning = FactResult.Success("meaning"),
+                value = FactResult.Success("value"),
+                origin =
+                    FactResult.Failure(
+                        InspectionDiagnostic(InspectionFailureKind.NOT_FOUND, "origin absent", null),
+                    ),
+                source = FactResult.Unsupported("source unavailable"),
+            )
+        val inspected =
+            presentation(interactiveRecorder())
+                .renderResults(listOf(inspect), options(color = ColorPolicy.NEVER))
+        assertContains(inspected, "◌ source")
+        assertContains(inspected, "unsupported (source unavailable)")
+
+        val inspectWithoutLocation =
+            QueryResult.Inspect(
+                query = Query.Inspect(ControlSequence("section")),
+                meaning = FactResult.Success("meaning"),
+                value = FactResult.Success("value"),
+                origin = FactResult.Success(DefinitionOrigin("file.tex", "/file.tex")),
+                source = FactResult.Success(SourceExcerpt("\\def\\section{}")),
+            )
+        val withoutLocation =
+            presentation(interactiveRecorder())
+                .renderResults(listOf(inspectWithoutLocation), options(color = ColorPolicy.NEVER))
+        assertContains(withoutLocation, "│ \\def\\section{}")
+
+        val environment =
+            QueryResult.EnvironmentEndpoints(
+                query = Query.EnvironmentEndpoints("quote"),
+                begin =
+                    QueryResult.EnvironmentEndpoint(
+                        ControlSequence("quote"),
+                        meaning = FactResult.Success("begin"),
+                        origin =
+                            FactResult.Failure(
+                                InspectionDiagnostic(InspectionFailureKind.NOT_FOUND, "origin absent", null),
+                            ),
+                        source = FactResult.Success(SourceExcerpt("begin")),
+                    ),
+                end =
+                    QueryResult.EnvironmentEndpoint(
+                        ControlSequence("endquote"),
+                        meaning = FactResult.Success("end"),
+                        origin = FactResult.Success(DefinitionOrigin("file.tex", "/file.tex")),
+                        source =
+                            FactResult.Failure(
+                                InspectionDiagnostic(InspectionFailureKind.NOT_FOUND, "source absent", null),
+                            ),
+                    ),
+            )
+        val renderedEnvironment =
+            presentation(interactiveRecorder())
+                .renderResults(listOf(environment), options(color = ColorPolicy.NEVER))
+        assertContains(renderedEnvironment, "✗ Begin: \\quote")
+        assertContains(renderedEnvironment, "✗ End: \\endquote")
+
+        val pgf =
+            QueryResult.PGFKey(
+                query = Query.PGFKey("/key", PGFKeyMode.EXACT),
+                handler = ControlSequence("handler"),
+                meaning = FactResult.Success("meaning"),
+                origin =
+                    FactResult.Failure(
+                        InspectionDiagnostic(InspectionFailureKind.NOT_FOUND, "origin absent", null),
+                    ),
+                source =
+                    FactResult.Failure(
+                        InspectionDiagnostic(InspectionFailureKind.NOT_FOUND, "source absent", null),
+                    ),
+            )
+        val renderedPgf =
+            presentation(interactiveRecorder())
+                .renderResults(listOf(pgf), options(color = ColorPolicy.NEVER))
+        assertContains(renderedPgf, "✗ PGF: /key")
+    }
+
+    @Test
+    fun `empty definition file tables render headers and rules`() {
+        val result =
+            QueryResult.DefinitionCatalog(
+                query =
+                    Query.DefinitionCatalog(
+                        detail = DefinitionCatalogDetail.FULL,
+                    ),
+                files =
+                    listOf(
+                        QueryResult.DefinitionFile(
+                            DefinitionOrigin("empty.sty", "/tmp/empty.sty"),
+                            emptyList(),
+                        ),
+                    ),
+            )
+        val rendered =
+            presentation(interactiveRecorder())
+                .renderResults(listOf(result), options(color = ColorPolicy.NEVER))
+        assertContains(rendered, "file: /tmp/empty.sty")
+        assertContains(rendered, "Control sequence")
+        assertContains(rendered, "Meaning")
+        assertContains(rendered, "Source")
+        assertContains(rendered, "─")
+    }
+
+    @Test
+    fun `definition tables cover names detail and mixed line heights`() {
+        val definitions =
+            listOf(
+                QueryResult.DefinitionEntry(ControlSequence("alpha"), null, null),
+                QueryResult.DefinitionEntry(
+                    ControlSequence("beta"),
+                    "long meaning",
+                    SourceExcerpt("first line\nsecond line\nthird line"),
+                ),
+            )
+        val result =
+            QueryResult.DefinitionCatalog(
+                query = Query.DefinitionCatalog(detail = DefinitionCatalogDetail.FULL),
+                files =
+                    listOf(
+                        QueryResult.DefinitionFile(
+                            DefinitionOrigin("mixed.sty", "/tmp/mixed.sty"),
+                            definitions,
+                        ),
+                    ),
+            )
+        val full =
+            presentation(interactiveRecorder(width = 60))
+                .renderResults(listOf(result), options(color = ColorPolicy.NEVER))
+        assertContains(full, "<unknown>")
+        assertContains(full, "third line")
+
+        val names =
+            QueryResult.DefinitionCatalog(
+                query = Query.DefinitionCatalog(detail = DefinitionCatalogDetail.NAMES),
+                files =
+                    listOf(
+                        QueryResult.DefinitionFile(
+                            DefinitionOrigin("names.sty", "/tmp/names.sty"),
+                            definitions,
+                        ),
+                    ),
+            )
+        val renderedNames =
+            presentation(interactiveRecorder(width = 60))
+                .renderResults(listOf(names), options(color = ColorPolicy.NEVER))
+        assertContains(renderedNames, "alpha")
+        assertFalse(renderedNames.contains("Meaning"))
+    }
+
+    @Test
     fun `inspect ASCII fallback uses plain status and quote glyphs`() {
         val result =
             QueryResult.Inspect(
@@ -873,20 +1028,23 @@ class MordantRichPresentationTest {
             )
         val renderedMeaning =
             presentation(interactiveRecorder(width = 40))
-                .renderResults(listOf(meaning), options(color = ColorPolicy.NEVER))
+                .renderResults(listOf(meaning), options(color = ColorPolicy.NEVER, unicode = UnicodePolicy.ALWAYS))
         val meaningLines = renderedMeaning.lines()
         assertTrue(meaningLines.size > 1)
         assertTrue(meaningLines.all { line -> line.length <= 40 }, "lines=$meaningLines")
         assertTrue(meaningLines.drop(1).all { line -> line.startsWith(" ".repeat(16)) }, "lines=$meaningLines")
+        assertTrue(meaningLines.dropLast(1).all { line -> line.endsWith("↵") }, "lines=$meaningLines")
+        assertTrue(!meaningLines.last().endsWith("↵"), "lines=$meaningLines")
         assertContains(renderedMeaning, "segment8")
 
         val value = QueryResult.Value(Query.Value(ControlSequence("hsize")), payload)
         val renderedValue =
             presentation(interactiveRecorder(width = 40))
-                .renderResults(listOf(value), options(color = ColorPolicy.NEVER))
+                .renderResults(listOf(value), options(color = ColorPolicy.NEVER, unicode = UnicodePolicy.ALWAYS))
         val valueLines = renderedValue.lines()
         assertTrue(valueLines.size > 1)
         assertTrue(valueLines.drop(1).all { line -> line.startsWith(" ".repeat(7)) }, "lines=$valueLines")
+        assertTrue(valueLines.dropLast(1).all { line -> line.endsWith("↵") }, "lines=$valueLines")
         assertContains(renderedValue, "segment8")
 
         val origin =
@@ -896,11 +1054,55 @@ class MordantRichPresentationTest {
             )
         val renderedOrigin =
             presentation(interactiveRecorder(width = 40))
-                .renderResults(listOf(origin), options(color = ColorPolicy.NEVER))
+                .renderResults(listOf(origin), options(color = ColorPolicy.NEVER, unicode = UnicodePolicy.ALWAYS))
         val originLines = renderedOrigin.lines()
         assertTrue(originLines.size > 1)
         assertTrue(originLines.drop(1).all { line -> line.startsWith(" ".repeat(8)) }, "lines=$originLines")
+        assertTrue(originLines.dropLast(1).all { line -> line.endsWith("↵") }, "lines=$originLines")
         assertContains(renderedOrigin, "article.cls")
+    }
+
+    @Test
+    fun `wrap marker policy and unicode fallback control continuation markers`() {
+        val payload = (1..8).joinToString(" ") { index -> "segment$index" }
+        val meaning = QueryResult.Meaning(Query.Meaning(ControlSequence("foo")), payload)
+
+        val hidden =
+            presentation(interactiveRecorder(width = 40))
+                .renderResults(
+                    listOf(meaning),
+                    options(
+                        color = ColorPolicy.NEVER,
+                        unicode = UnicodePolicy.ALWAYS,
+                        wrapMarker = false,
+                    ),
+                )
+        val hiddenLines = hidden.lines()
+        assertTrue(hiddenLines.size > 1)
+        assertTrue(hiddenLines.none { line -> line.contains("↵") || line.contains("...") }, "lines=$hiddenLines")
+
+        val ascii =
+            presentation(interactiveRecorder(width = 40))
+                .renderResults(
+                    listOf(meaning),
+                    options(color = ColorPolicy.NEVER, unicode = UnicodePolicy.NEVER),
+                )
+        val asciiLines = ascii.lines()
+        assertTrue(asciiLines.dropLast(1).all { line -> line.endsWith("...") }, "lines=$asciiLines")
+
+        val colored =
+            presentation(interactiveRecorder(width = 40))
+                .renderResults(
+                    listOf(meaning),
+                    options(color = ColorPolicy.ALWAYS, unicode = UnicodePolicy.ALWAYS),
+                )
+        assertTrue(colored.contains("\u001B["), "rendered=$colored")
+        assertTrue(coloredLinesWithoutAnsiEndWithMarker(colored), "rendered=$colored")
+    }
+
+    private fun coloredLinesWithoutAnsiEndWithMarker(rendered: String): Boolean {
+        val lines = rendered.lines()
+        return lines.dropLast(1).all { line -> stripAnsi(line).endsWith("↵") }
     }
 
     @Test
@@ -1045,6 +1247,7 @@ class MordantRichPresentationTest {
         color: ColorPolicy = ColorPolicy.AUTO,
         unicode: UnicodePolicy = UnicodePolicy.AUTO,
         wrap: WrapPolicy = WrapPolicy.AUTO,
+        wrapMarker: Boolean = true,
     ): ResolvedGlobalOptions =
         ResolvedGlobalOptions(
             backend = BackendChoice.TEXDEF,
@@ -1052,6 +1255,7 @@ class MordantRichPresentationTest {
             color = color,
             unicode = unicode,
             wrap = wrap,
+            wrapMarker = wrapMarker,
             jobs = 1,
         )
 

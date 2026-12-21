@@ -13,6 +13,7 @@ internal class TerminalGlyphs(
     val unicode: Boolean,
 ) {
     val arrow: String = if (unicode) "→" else "->"
+    val wrapMarker: String = if (unicode) "↵" else "..."
     val spinnerFrames: String = if (unicode) BRAILLE_SPINNER_FRAMES else ASCII_SPINNER_FRAMES
     val horizontalRule: String = if (unicode) "─" else "-"
     val verticalBar: String = if (unicode) "│" else "|"
@@ -34,7 +35,7 @@ internal class TerminalGlyphs(
 
         /** The complete Unicode vocabulary used to probe terminal encoding. */
         const val UNICODE_GLYPH_PROBE: String =
-            "→✗⚠◌✓⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏─│╭╮╰╯"
+            "→↵✗⚠◌✓⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏─│╭╮╰╯"
 
         /** Returns the glyph set for the resolved Unicode availability. */
         fun forUnicode(unicode: Boolean): TerminalGlyphs = TerminalGlyphs(unicode)

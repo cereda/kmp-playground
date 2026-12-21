@@ -277,6 +277,15 @@ class CommandFlowsTest {
         ).requireStatus(0)
         assertEquals("ed", editorLauncher.invocations.single().first)
 
+        val blankVisualLauncher = RecordingEditorLauncher()
+        testCli(
+            "edit --target latex foo",
+            executor = executor,
+            editorLauncher = blankVisualLauncher,
+            environment = MapCliEnvironment(mapOf("VISUAL" to "  ", "EDITOR" to "ed")),
+        ).requireStatus(0)
+        assertEquals("ed", blankVisualLauncher.invocations.single().first)
+
         val noEditorExecutor = RecordingExecutor()
         val noEditor =
             testCli(
@@ -342,6 +351,26 @@ class CommandFlowsTest {
             )
         noSource.requireStatus(1)
         assertContains(noSource.stderr, "absent")
+
+        val nonFailureExecutor =
+            RecordingExecutor(
+                responder = { query ->
+                    if (query is Query.Origin || query is Query.Source) {
+                        QueryResult.Meaning(Query.Meaning(ControlSequence("foo")), "meaning")
+                    } else {
+                        successfulResult(query)
+                    }
+                },
+            )
+        val semanticFailure =
+            testCli(
+                "edit --target latex --editor ed foo",
+                executor = nonFailureExecutor,
+                editorLauncher = RecordingEditorLauncher(),
+                environment = MapCliEnvironment(mapOf("EDITOR" to "ed")),
+            )
+        semanticFailure.requireStatus(1)
+        assertContains(semanticFailure.stderr, "No source location was found")
     }
 
     @Test

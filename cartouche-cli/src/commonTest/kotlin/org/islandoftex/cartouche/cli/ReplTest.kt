@@ -165,6 +165,12 @@ class ReplTest {
             "repl --output json",
             "repl --jobs 2",
             "--backend engine repl",
+            "repl --color never",
+            "repl --progress never",
+            "repl --animation never",
+            "repl --unicode never",
+            "repl --wrap never",
+            "repl --no-wrap-marker",
             "repl --package amsmath",
             "repl --class article",
         ).forEach { arguments ->

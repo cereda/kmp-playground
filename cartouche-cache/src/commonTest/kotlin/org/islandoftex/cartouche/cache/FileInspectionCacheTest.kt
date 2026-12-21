@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: BSD-3-Clause
 package org.islandoftex.cartouche.cache
 
+import okio.Buffer
+import okio.ByteString
 import okio.Path.Companion.toPath
 import okio.fakefilesystem.FakeFileSystem
 import org.islandoftex.cartouche.ControlSequence
@@ -211,6 +213,107 @@ class FileInspectionCacheTest {
         assertTrue(!failing.contains(sequence))
         assertEquals(0, failing.invalidate(sequence))
         failing.invalidateAll()
+    }
+
+    @Test
+    fun `file cache rejects mismatched corrupt oversized and temporary files`() {
+        val files = FakeFileSystem().also { it.createDirectories("/cache".toPath()) }
+        val cache = cache(files = files)
+        cache.put(key, result)
+        val stored = files.list("/cache".toPath()).single { path -> path.name.endsWith(".cache") }
+        val bytes = files.read(stored) { readByteString() }
+        val otherKey = InspectionCacheKey("engine", plainSession(), Query.Value(sequence))
+        val mismatchedPath = "/cache/${otherKey.fileHash()}.cache".toPath()
+        files.write(mismatchedPath) { write(bytes) }
+        assertNull(cache.get(otherKey))
+        files.delete(mismatchedPath)
+
+        val corruptPath = "/cache/${otherKey.fileHash()}.cache".toPath()
+        files.write(corruptPath) { writeUtf8("corrupt") }
+        assertTrue(!cache.contains(ControlSequence("corrupt")))
+        assertEquals(0, cache.invalidate(ControlSequence("corrupt")))
+        assertEquals(1, cache.size)
+        val temporary = "/cache/leftover.tmp".toPath()
+        files.write(temporary) { writeUtf8("temporary") }
+        cache.invalidateAll()
+        assertTrue(!files.exists(temporary))
+
+        val limitedFiles = FakeFileSystem().also { it.createDirectories("/cache".toPath()) }
+        val limited = cache(files = limitedFiles, maxBytes = 10)
+        limitedFiles.write("/cache/${key.fileHash()}.cache".toPath()) {
+            writeUtf8("oversized payload")
+        }
+        assertNull(limited.get(key))
+    }
+
+    @Test
+    fun `file cache decode rejects malformed headers with valid checksums`() {
+        val files = FakeFileSystem().also { it.createDirectories("/cache".toPath()) }
+        val cache = cache(files = files)
+        val path = "/cache/${key.fileHash()}.cache".toPath()
+
+        fun validBody(build: Buffer.() -> Unit): ByteString =
+            Buffer()
+                .apply {
+                    writeUtf8("CARTV1")
+                    writeLong(123L)
+                    build()
+                }.readByteString()
+
+        fun assertMalformed(body: ByteString) {
+            files.write(path) {
+                write(body)
+                writeLong(body.fnv1a().toLong())
+            }
+            assertNull(cache.get(key))
+        }
+
+        assertMalformed(
+            Buffer()
+                .apply {
+                    writeUtf8("BADMAG!")
+                    writeLong(123L)
+                    writeInt(0)
+                    writeInt(0)
+                    writeInt(0)
+                }.readByteString(),
+        )
+        assertMalformed(validBody { writeInt(-1) })
+        assertMalformed(validBody { writeInt(1_000_000) })
+        assertMalformed(
+            validBody {
+                writeInt(0)
+                writeInt(-1)
+            },
+        )
+        assertMalformed(
+            validBody {
+                writeInt(0)
+                writeInt(1_000_000)
+            },
+        )
+        assertMalformed(
+            validBody {
+                writeInt(0)
+                writeInt(0)
+                writeInt(-1)
+            },
+        )
+        assertMalformed(
+            validBody {
+                writeInt(0)
+                writeInt(0)
+                writeInt(1_000_000)
+            },
+        )
+        assertMalformed(
+            validBody {
+                writeInt(0)
+                writeInt(0)
+                writeInt(0)
+                writeByte(1)
+            },
+        )
     }
 
     @Test

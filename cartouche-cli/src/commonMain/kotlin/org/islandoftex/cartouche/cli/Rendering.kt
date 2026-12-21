@@ -57,12 +57,17 @@ internal fun renderTextResults(
     results: List<QueryResult>,
     meaningSeparator: String = "->",
     wrapWidth: Int? = null,
-): String = results.map { result -> renderTextResult(result, meaningSeparator, wrapWidth) }.joinToString("\n\n")
+    wrapMarker: String? = null,
+): String =
+    results
+        .map { result -> renderTextResult(result, meaningSeparator, wrapWidth, wrapMarker) }
+        .joinToString("\n\n")
 
 private fun renderTextResult(
     result: QueryResult,
     meaningSeparator: String,
     wrapWidth: Int?,
+    wrapMarker: String?,
 ): String =
     when (result) {
         is QueryResult.Meaning -> {
@@ -70,15 +75,16 @@ private fun renderTextResult(
                 "meaning: ${result.query.controlSequence} $meaningSeparator ",
                 result.text,
                 wrapWidth,
+                wrapMarker,
             )
         }
 
         is QueryResult.Value -> {
-            renderSimpleTextLine("value: ", result.text, wrapWidth)
+            renderSimpleTextLine("value: ", result.text, wrapWidth, wrapMarker)
         }
 
         is QueryResult.Origin -> {
-            renderSimpleTextLine("origin: ", result.origin.path, wrapWidth)
+            renderSimpleTextLine("origin: ", result.origin.path, wrapWidth, wrapMarker)
         }
 
         is QueryResult.Source -> {
@@ -114,11 +120,12 @@ private fun renderSimpleTextLine(
     prefix: String,
     payload: String,
     wrapWidth: Int?,
+    wrapMarker: String?,
 ): String =
     if (wrapWidth == null) {
         "$prefix$payload"
     } else {
-        TerminalText.wrapWithHangingIndent(prefix, payload, wrapWidth)
+        TerminalText.wrapWithHangingIndent(prefix, payload, wrapWidth, wrapMarker ?: "")
     }
 
 private fun renderInspect(result: QueryResult.Inspect): String =

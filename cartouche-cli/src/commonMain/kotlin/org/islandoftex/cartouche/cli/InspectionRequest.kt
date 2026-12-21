@@ -112,6 +112,7 @@ internal data class ResolvedGlobalOptions(
     val animation: AnimationPolicy = AnimationPolicy.AUTO,
     val unicode: UnicodePolicy = UnicodePolicy.AUTO,
     val wrap: WrapPolicy = WrapPolicy.AUTO,
+    val wrapMarker: Boolean = true,
     val jobs: Int,
 )
 

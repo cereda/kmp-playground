@@ -45,6 +45,7 @@ internal class MordantCliPresentation(
     private val labelStyle: TextStyle = TextColors.cyan + TextStyle(bold = true)
     private val failureStyle: TextStyle = TextColors.red + TextStyle(bold = true)
     private val progressTextStyle: TextStyle = TextColors.yellow + TextStyle(bold = true)
+    private val wrapMarkerStyle: TextStyle = TextColors.cyan + TextStyle(dim = true)
 
     override fun renderText(
         text: String,
@@ -90,7 +91,14 @@ internal class MordantCliPresentation(
                     } else {
                         null
                     }
-                renderText(renderTextResults(results, arrow, wrapWidth), options)
+                val wrapMarker =
+                    if (wrapWidth != null && options.wrapMarker) {
+                        val glyph = glyphsFor(options).wrapMarker
+                        if (colorEnabled(options.color)) wrapMarkerStyle(glyph) else glyph
+                    } else {
+                        null
+                    }
+                renderText(renderTextResults(results, arrow, wrapWidth, wrapMarker), options)
             }
 
             else -> {
@@ -150,7 +158,13 @@ internal class MordantCliPresentation(
     private fun richRenderer(options: ResolvedGlobalOptions): MordantRichRenderer {
         val glyphs = glyphsFor(options)
         val theme = MordantTheme(colorTerminal(options.color), glyphs, colorEnabled(options.color))
-        return MordantRichRenderer(theme, glyphs, wrapSimpleResults = options.wrap != WrapPolicy.NEVER)
+        val wrapMarker = if (options.wrapMarker) theme.wrapMarker(glyphs.wrapMarker) else null
+        return MordantRichRenderer(
+            theme,
+            glyphs,
+            wrapSimpleResults = options.wrap != WrapPolicy.NEVER,
+            wrapMarker = wrapMarker,
+        )
     }
 
     private fun presentationWidth(options: ResolvedGlobalOptions): Int =

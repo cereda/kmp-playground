@@ -67,7 +67,17 @@ internal object PlainCliPresentation : CliPresentation {
         options: ResolvedGlobalOptions,
     ): String =
         if (options.wrap == WrapPolicy.ALWAYS) {
-            renderTextResults(results, wrapWidth = MordantTheme.MAX_CONTENT_WIDTH)
+            val marker =
+                if (options.wrapMarker) {
+                    TerminalGlyphs.forUnicode(options.unicode == UnicodePolicy.ALWAYS).wrapMarker
+                } else {
+                    null
+                }
+            renderTextResults(
+                results,
+                wrapWidth = MordantTheme.MAX_CONTENT_WIDTH,
+                wrapMarker = marker,
+            )
         } else {
             renderTextResults(results)
         }

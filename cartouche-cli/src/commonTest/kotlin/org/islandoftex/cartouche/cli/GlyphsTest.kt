@@ -13,6 +13,8 @@ class GlyphsTest {
 
         assertEquals("→", unicode.arrow)
         assertEquals("->", ascii.arrow)
+        assertEquals("↵", unicode.wrapMarker)
+        assertEquals("...", ascii.wrapMarker)
         assertEquals("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏", unicode.spinnerFrames)
         assertEquals("|/-\\", ascii.spinnerFrames)
         assertEquals("─", unicode.horizontalRule)
@@ -42,6 +44,7 @@ class GlyphsTest {
         val probe = TerminalGlyphs.UNICODE_GLYPH_PROBE
         listOf(
             "→",
+            "↵",
             "⠋",
             "─",
             "│",

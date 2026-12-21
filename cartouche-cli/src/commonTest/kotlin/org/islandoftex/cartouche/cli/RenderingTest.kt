@@ -643,6 +643,61 @@ class RenderingTest {
     }
 
     @Test
+    fun `cache rendering helpers cover unavailable and populated directories`() {
+        val unavailable = CacheStatus(directory = null, available = false, entries = 0, bytes = 0, schema = 1)
+        assertContains(
+            cacheActionResultTextRows(unavailable, "pruned", 0).joinToString { row -> row.second },
+            "<unavailable>",
+        )
+        assertContains(renderCacheStatusJson(unavailable), "\"directory\":null")
+        assertContains(renderCacheActionJson("clear", unavailable, "cleared", 0), "\"directory\":null")
+
+        val available = CacheStatus(directory = "/cache", available = true, entries = 2, bytes = 10, schema = 1)
+        assertContains(
+            cacheActionResultTextRows(available, "cleared", 2).joinToString { row -> row.second },
+            "/cache",
+        )
+        assertContains(renderCacheStatusJson(available), "\"directory\":\"/cache\"")
+        assertContains(renderCacheActionJson("clear", available, "cleared", 2), "\"directory\":\"/cache\"")
+    }
+
+    @Test
+    fun `definition and source JSON cover absent sources and diagnostics without exit codes`() {
+        val query = Query.DefinitionCatalog()
+        val origin = DefinitionOrigin("defs.sty", "/tex/defs.sty")
+        val result =
+            QueryResult.DefinitionCatalog(
+                query,
+                listOf(
+                    QueryResult.DefinitionFile(
+                        origin,
+                        listOf(
+                            QueryResult.DefinitionEntry(ControlSequence("a"), null, SourceExcerpt("plain")),
+                            QueryResult.DefinitionEntry(ControlSequence("b"), null, null),
+                        ),
+                    ),
+                ),
+            )
+        val json = renderOutput(listOf(plan(latexSession, query, result)), OutputFormat.JSON, ExitCode.SUCCESS)
+        assertContains(json, "\"location\":null")
+        assertContains(json, "\"source\":null")
+
+        val diagnosticQuery = Query.Meaning(ControlSequence("missing"))
+        val failure =
+            QueryResult.Failure(
+                diagnosticQuery,
+                InspectionDiagnostic(InspectionFailureKind.NOT_FOUND, "absent", null),
+            )
+        val failureJson =
+            renderOutput(
+                listOf(plan(plainSession, diagnosticQuery, failure)),
+                OutputFormat.JSON,
+                ExitCode.SEMANTIC_FAILURE,
+            )
+        assertContains(failureJson, "\"exitCode\":null")
+    }
+
+    @Test
     fun `diagnostic summary line uses stable failure kind names`() {
         InspectionFailureKind.entries.forEach { kind ->
             val line = diagnosticSummaryLine(InspectionDiagnostic(kind, "message", null))

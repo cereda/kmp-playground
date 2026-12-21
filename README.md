@@ -1109,12 +1109,13 @@ accepts `--module NAME`, `--environment-file FILE`, `--product FILE`, and
 | `--animation` | `auto`, `always`, `never` | `auto` | Controls animated progress frames; non-animated progress is one static line on `stderr`. |
 | `--unicode` | `auto`, `always`, `never` | `auto` | Selects Unicode glyphs or ASCII fallbacks from terminal encoding capability. |
 | `--wrap` | `auto`, `always`, `never` | `auto` | Wraps long simple `meaning`, `value`, and `origin` results with hanging indentation; `always` also wraps piped text, `never` keeps one logical line, and JSON is never wrapped. |
+| `--no-wrap-marker` | flag | off | Hides the `↵` or `...` continuation marker on display-wrapped simple results without disabling wrapping. |
 
 `auto` policies degrade cleanly in pipes, redirected streams, and non-interactive
 output. Interactive terminal text uses rounded key/value and source panels,
 ruled definition tables, status glyphs, clickable paths, a braille spinner with
-ASCII fallback, and Unicode arrows; non-interactive text and JSON retain their
-stable forms.
+ASCII fallback, Unicode arrows, and continuation markers on wrapped simple
+results; non-interactive text and JSON retain their stable forms.
 
 `completion bash|zsh|fish` prints a shell completion script generated from the
 CLI declarations.

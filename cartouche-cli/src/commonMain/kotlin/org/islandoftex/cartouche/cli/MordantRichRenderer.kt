@@ -22,6 +22,7 @@ internal class MordantRichRenderer(
     private val theme: MordantTheme,
     private val glyphs: TerminalGlyphs,
     private val wrapSimpleResults: Boolean,
+    private val wrapMarker: String?,
 ) {
     /** Renders all result blocks with subtle headings for multi-result batches. */
     fun renderResults(results: List<QueryResult>): String {
@@ -100,7 +101,7 @@ internal class MordantRichRenderer(
         payload: String,
     ): String =
         if (wrapSimpleResults) {
-            TerminalText.wrapWithHangingIndent(prefix, payload, theme.renderWidth())
+            TerminalText.wrapWithHangingIndent(prefix, payload, theme.renderWidth(), wrapMarker ?: "")
         } else {
             "$prefix$payload"
         }

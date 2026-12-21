@@ -938,6 +938,68 @@ class EngineAssetResolverTest {
         assertContains(resolution.missing.map { it.displayName }, "LaTeX document class: article.cls")
     }
 
+    @Test
+    fun `LaTeX sessions without an explicit class resolve article by default`() {
+        val resolver =
+            EngineAssetResolver(
+                ResolverRunner(),
+                TeXEngineConfiguration(),
+                completeFileSystem(),
+            )
+
+        val resolution = resolver.resolve(session(TeXTarget.LaTeX()), query(QueryKind.MEANING))
+
+        assertTrue(EngineAssetRequirement.DocumentClass("article") in resolution.resolvedPaths)
+    }
+
+    @Test
+    fun `missing optional format sources are omitted from missing assets`() {
+        val runner = ResolverRunner()
+        runner.paths.remove("pdftex.tex")
+        val resolver =
+            EngineAssetResolver(
+                runner,
+                TeXEngineConfiguration(),
+                completeFileSystem(),
+            )
+
+        val resolution = resolver.resolve(session(TeXTarget.Plain()), Query.DefinitionCatalog())
+
+        assertFalse(EngineAssetRequirement.OptionalSourceFile("pdftex.tex") in resolution.resolvedPaths)
+        assertFalse(EngineAssetRequirement.OptionalSourceFile("pdftex.tex") in resolution.missing)
+        assertTrue(EngineAssetRequirement.OptionalSourceFile("plain.tex") in resolution.resolvedPaths)
+    }
+
+    @Test
+    fun `ConTeXt metadata resolves product and component files`() {
+        val fileSystem = completeFileSystem()
+        fileSystem.files["/tex/myproduct.tex"] = "product"
+        fileSystem.files["/tex/mycomponent.tex"] = "component"
+        val runner = ResolverRunner()
+        runner.paths["myproduct.tex"] = "/tex/myproduct.tex"
+        runner.paths["mycomponent.tex"] = "/tex/mycomponent.tex"
+        val resolver = EngineAssetResolver(runner, TeXEngineConfiguration(), fileSystem)
+        val session = session(TeXTarget.Context())
+
+        val product =
+            resolver.resolve(
+                session,
+                Query.ComponentMetadata("myproduct", ComponentKind.PRODUCT),
+            )
+        val component =
+            resolver.resolve(
+                session,
+                Query.ComponentMetadata("mycomponent", ComponentKind.COMPONENT),
+            )
+
+        assertTrue(
+            EngineAssetRequirement.ComponentFile("myproduct", ComponentKind.PRODUCT) in product.resolvedPaths,
+        )
+        assertTrue(
+            EngineAssetRequirement.ComponentFile("mycomponent", ComponentKind.COMPONENT) in component.resolvedPaths,
+        )
+    }
+
     private fun completeFileSystem(): FakeEngineFileSystem {
         val fileSystem = FakeEngineFileSystem()
         fileSystem.files["/formats/pdflatex.fmt"] = "format"

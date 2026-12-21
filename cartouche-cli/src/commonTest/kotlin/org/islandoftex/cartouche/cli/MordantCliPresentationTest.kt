@@ -65,6 +65,11 @@ class MordantCliPresentationTest {
                 .renderText(text, options(color = ColorPolicy.AUTO))
         assertEquals(text, forcedZero)
 
+        val forcedInvalid =
+            presentation(pipeRecorder(), mapOf("CLICOLOR_FORCE" to "invalid"))
+                .renderText(text, options(color = ColorPolicy.AUTO))
+        assertContains(forcedInvalid, ESCAPE)
+
         val noColorWins =
             presentation(
                 pipeRecorder(),
@@ -80,6 +85,7 @@ class MordantCliPresentationTest {
     }
 
     @Test
+    @Suppress("LongMethod")
     fun `wrap policy controls simple-result wrapping in piped text`() {
         val payload = (1..12).joinToString(" ") { index -> "token$index" }
         val result = QueryResult.Meaning(Query.Meaning(ControlSequence("foo")), payload)
@@ -101,7 +107,43 @@ class MordantCliPresentationTest {
         assertTrue(lines.size > 1)
         assertTrue(lines.all { line -> line.length <= 80 }, "lines=$lines")
         assertTrue(lines.drop(1).all { line -> line.startsWith(" ".repeat(17)) }, "lines=$lines")
+        assertTrue(lines.dropLast(1).all { line -> line.endsWith("...") }, "lines=$lines")
+        assertTrue(!lines.last().endsWith("..."), "lines=$lines")
         assertContains(always, "token12")
+
+        val unicodeAlways =
+            presentation.renderResults(
+                listOf(result),
+                options(color = ColorPolicy.NEVER, unicode = UnicodePolicy.ALWAYS, wrap = WrapPolicy.ALWAYS),
+            )
+        assertTrue(unicodeAlways.lines().dropLast(1).all { line -> line.endsWith("↵") })
+
+        val hidden =
+            presentation.renderResults(
+                listOf(result),
+                options(
+                    color = ColorPolicy.NEVER,
+                    unicode = UnicodePolicy.ALWAYS,
+                    wrap = WrapPolicy.ALWAYS,
+                    wrapMarker = false,
+                ),
+            )
+        assertTrue(hidden.lines().dropLast(1).none { line -> line.endsWith("↵") }, "lines=${hidden.lines()}")
+
+        val colored =
+            presentation.renderResults(
+                listOf(result),
+                options(
+                    color = ColorPolicy.ALWAYS,
+                    unicode = UnicodePolicy.ALWAYS,
+                    wrap = WrapPolicy.ALWAYS,
+                ),
+            )
+        assertContains(colored, ESCAPE)
+        assertTrue(
+            stripAnsi(colored).lines().dropLast(1).all { line -> line.endsWith("↵") },
+            "rendered=$colored",
+        )
 
         val never =
             presentation.renderResults(
@@ -116,6 +158,12 @@ class MordantCliPresentationTest {
                 options(output = OutputFormat.JSON, color = ColorPolicy.ALWAYS, wrap = WrapPolicy.ALWAYS),
             )
         assertEquals("meaning: \\foo -> $payload", stripAnsi(json))
+    }
+
+    @Test
+    fun `empty results render as an empty string`() {
+        assertEquals("", presentation(pipeRecorder()).renderResults(emptyList(), options()))
+        assertEquals("", presentation(interactiveRecorder()).renderResults(emptyList(), options()))
     }
 
     @Test
@@ -482,6 +530,7 @@ class MordantCliPresentationTest {
         animation: AnimationPolicy = AnimationPolicy.AUTO,
         unicode: UnicodePolicy = UnicodePolicy.AUTO,
         wrap: WrapPolicy = WrapPolicy.AUTO,
+        wrapMarker: Boolean = true,
     ): ResolvedGlobalOptions =
         ResolvedGlobalOptions(
             backend = BackendChoice.TEXDEF,
@@ -491,6 +540,7 @@ class MordantCliPresentationTest {
             animation = animation,
             unicode = unicode,
             wrap = wrap,
+            wrapMarker = wrapMarker,
             jobs = 1,
         )
 

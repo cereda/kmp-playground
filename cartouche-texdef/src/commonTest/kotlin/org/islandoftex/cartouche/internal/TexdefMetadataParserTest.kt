@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
+@file:Suppress("LargeClass")
+
 package org.islandoftex.cartouche.internal
 
 import org.islandoftex.cartouche.ComponentKind
@@ -521,5 +523,235 @@ class TexdefMetadataParserTest {
         assertEquals("1.0", metadata.version)
         assertEquals("2024-01-01", metadata.date)
         assertEquals("Example package", metadata.description)
+    }
+
+    @Test
+    fun `leading and trailing non-header lines are ignored or attached to candidates`() {
+        val missing =
+            assertIs<QueryResult.Failure>(
+                parse(
+                    Query.ComponentMetadata("missing", ComponentKind.PACKAGE),
+                    standardOutput = "noise only\n",
+                ),
+            )
+        assertEquals(InspectionFailureKind.NOT_FOUND, missing.diagnostic.kind)
+
+        val metadata =
+            assertIs<QueryResult.ComponentMetadata>(
+                parse(
+                    Query.ComponentMetadata("xspace", ComponentKind.PACKAGE),
+                    standardOutput =
+                        "noise before candidate\n" +
+                            "Package: xspace 2024-01-01 v1.0 First line\n" +
+                            "continuation line with extra text\n",
+                ),
+            )
+        assertEquals("1.0", metadata.version)
+        assertEquals("2024-01-01", metadata.date)
+        assertEquals("First line", metadata.description)
+    }
+
+    @Test
+    fun `version headers split candidates on name and kind mismatches`() {
+        val separateName =
+            assertIs<QueryResult.ComponentMetadata>(
+                parse(
+                    Query.ComponentMetadata("second", ComponentKind.PACKAGE),
+                    standardOutput =
+                        "Package: first\n" +
+                            "Version: 1.0 (second.sty)\n",
+                ),
+            )
+        assertEquals("1.0", separateName.version)
+
+        val separateKind =
+            assertIs<QueryResult.ComponentMetadata>(
+                parse(
+                    Query.ComponentMetadata("article", ComponentKind.PACKAGE),
+                    standardOutput =
+                        "Document Class: article\n" +
+                            "Version: 1.0 (article.sty)\n",
+                ),
+            )
+        assertEquals("1.0", separateKind.version)
+
+        val matchingKind =
+            assertIs<QueryResult.ComponentMetadata>(
+                parse(
+                    Query.ComponentMetadata("xspace", ComponentKind.PACKAGE),
+                    standardOutput =
+                        "Package: xspace\n" +
+                            "Version: 1.0 (xspace.sty)\n",
+                ),
+            )
+        assertEquals("1.0", matchingKind.version)
+
+        val untypedContinuation =
+            assertIs<QueryResult.ComponentMetadata>(
+                parse(
+                    Query.ComponentMetadata("xspace", ComponentKind.PACKAGE),
+                    standardOutput =
+                        "Package: xspace\n" +
+                            "Version: 1.0 (xspace)\n",
+                ),
+            )
+        assertEquals("1.0", untypedContinuation.version)
+    }
+
+    @Test
+    fun `generic provides lines attach to matching candidates and keep suffix kinds`() {
+        val attached =
+            assertIs<QueryResult.ComponentMetadata>(
+                parse(
+                    Query.ComponentMetadata("xspace", ComponentKind.PACKAGE),
+                    standardOutput =
+                        "Package: xspace\n" +
+                            "Provides LaTeX package xspace\n",
+                ),
+            )
+        assertEquals("LaTeX package xspace", attached.description)
+
+        val suffixOnly =
+            assertIs<QueryResult.ComponentMetadata>(
+                parse(
+                    Query.ComponentMetadata("example", ComponentKind.PACKAGE),
+                    standardOutput = "Provides example.sty\n",
+                ),
+            )
+        assertEquals("example", suffixOnly.query.name)
+        assertEquals("example.sty", suffixOnly.description)
+
+        val classSuffix =
+            assertIs<QueryResult.ComponentMetadata>(
+                parse(
+                    Query.ComponentMetadata("article", ComponentKind.CLASS),
+                    standardOutput = "Provides article.cls\n",
+                ),
+            )
+        assertEquals("article", classSuffix.query.name)
+    }
+
+    @Test
+    fun `version and date labels handle prefixes empties and trailing punctuation`() {
+        val lowercase =
+            assertIs<QueryResult.ComponentMetadata>(
+                parse(
+                    Query.ComponentMetadata("article", ComponentKind.CLASS),
+                    standardOutput =
+                        "Document Class: article\n" +
+                            "Version: v1.4n.\n" +
+                            "Date: 2026-06-04\n",
+                ),
+            )
+        assertEquals("1.4n", lowercase.version)
+        assertEquals("2026-06-04", lowercase.date)
+
+        val uppercase =
+            assertIs<QueryResult.ComponentMetadata>(
+                parse(
+                    Query.ComponentMetadata("article", ComponentKind.CLASS),
+                    standardOutput =
+                        "Document Class: article\n" +
+                            "Version: V2.0\n",
+                ),
+            )
+        assertEquals("2.0", uppercase.version)
+
+        val emptyLabel =
+            assertIs<QueryResult.ComponentMetadata>(
+                parse(
+                    Query.ComponentMetadata("article", ComponentKind.CLASS),
+                    standardOutput =
+                        "Document Class: article\n" +
+                            "Version: v\n" +
+                            "Description:   \n",
+                ),
+            )
+        assertNull(emptyLabel.version)
+        assertNull(emptyLabel.description)
+    }
+
+    @Test
+    fun `braced provides descriptions handle brackets and empty descriptions`() {
+        val noBrackets =
+            assertIs<QueryResult.ComponentMetadata>(
+                parse(
+                    Query.ComponentMetadata("example", ComponentKind.PACKAGE),
+                    standardOutput = "ProvidesPackage{example} Plain description\n",
+                ),
+            )
+        assertEquals("Plain description", noBrackets.description)
+
+        val emptyBrackets =
+            assertIs<QueryResult.ComponentMetadata>(
+                parse(
+                    Query.ComponentMetadata("example", ComponentKind.PACKAGE),
+                    standardOutput = "ProvidesPackage{example}[]\n",
+                ),
+            )
+        assertNull(emptyBrackets.description)
+
+        val whitespaceBrackets =
+            assertIs<QueryResult.ComponentMetadata>(
+                parse(
+                    Query.ComponentMetadata("example", ComponentKind.PACKAGE),
+                    standardOutput = "ProvidesPackage{example}[  ]\n",
+                ),
+            )
+        assertNull(whitespaceBrackets.description)
+
+        val tokenOnly =
+            assertIs<QueryResult.ComponentMetadata>(
+                parse(
+                    Query.ComponentMetadata("example", ComponentKind.PACKAGE),
+                    standardOutput = "ProvidesPackage{example} v1.0\n",
+                ),
+            )
+        assertEquals("1.0", tokenOnly.version)
+        assertNull(tokenOnly.description)
+    }
+
+    @Test
+    fun `generic class descriptions and package filename fallbacks are parsed`() {
+        val classDescription =
+            assertIs<QueryResult.ComponentMetadata>(
+                parse(
+                    Query.ComponentMetadata("article", ComponentKind.CLASS),
+                    standardOutput =
+                        "Document Class: article 2026-06-04 v1.4n Provides class article\n",
+                ),
+            )
+        assertEquals("class article", classDescription.description)
+
+        val fileNameFallback =
+            assertIs<QueryResult.ComponentMetadata>(
+                parse(
+                    Query.ComponentMetadata("xspace", ComponentKind.PACKAGE),
+                    standardOutput = "Package: xspace /tex/latex/xspace.sty.\n",
+                ),
+            )
+        assertEquals("/tex/latex/xspace.sty", fileNameFallback.file?.path)
+
+        val packageProvidesDescription =
+            assertIs<QueryResult.ComponentMetadata>(
+                parse(
+                    Query.ComponentMetadata("xspace", ComponentKind.PACKAGE),
+                    standardOutput = "Provides LaTeX package xspace with details\n",
+                ),
+            )
+        assertEquals("LaTeX package xspace with details", packageProvidesDescription.description)
+    }
+
+    @Test
+    fun `a component header line without a metadata path remains valid`() {
+        val metadata =
+            assertIs<QueryResult.ComponentMetadata>(
+                parse(
+                    Query.ComponentMetadata("article", ComponentKind.CLASS),
+                    standardOutput = "Class: article 2024-01-01 v1.0 Provides class article\n",
+                ),
+            )
+        assertEquals("1.0", metadata.version)
+        assertEquals("2024-01-01", metadata.date)
     }
 }

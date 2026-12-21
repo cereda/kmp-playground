@@ -31,6 +31,7 @@ internal class MordantTheme(
     val warningStyle: TextStyle = TextColors.yellow + TextStyle(bold = true)
     val successStyle: TextStyle = TextColors.green + TextStyle(bold = true)
     val dimStyle: TextStyle = TextStyle(dim = true)
+    private val wrapMarkerStyle: TextStyle = TextColors.cyan + TextStyle(dim = true)
 
     /** Returns whether ANSI styling is enabled for this rendering. */
     fun isColored(): Boolean = colored
@@ -52,6 +53,8 @@ internal class MordantTheme(
     fun success(text: String): String = style(successStyle, text)
 
     fun dim(text: String): String = style(dimStyle, text)
+
+    fun wrapMarker(text: String): String = style(wrapMarkerStyle, text)
 
     /** Wraps [text] in a terminal hyperlink when the terminal supports them. */
     fun path(

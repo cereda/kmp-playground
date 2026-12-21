@@ -4,6 +4,7 @@ package org.islandoftex.cartouche.cli
 import com.github.ajalt.clikt.core.UsageError
 import com.github.ajalt.clikt.parameters.groups.OptionGroup
 import com.github.ajalt.clikt.parameters.options.counted
+import com.github.ajalt.clikt.parameters.options.flag
 import com.github.ajalt.clikt.parameters.options.multiple
 import com.github.ajalt.clikt.parameters.options.option
 import org.islandoftex.cartouche.ComponentDependency
@@ -137,6 +138,11 @@ internal class CliGlobalOptions :
         metavar = "POLICY",
     ).multiple()
 
+    private val noWrapMarker by option(
+        "--no-wrap-marker",
+        help = "Hides continuation markers on wrapped simple results.",
+    ).flag()
+
     private val jobsValues by option(
         "--jobs",
         help = "Sets the maximum number of concurrent inspections; default: 1.",
@@ -153,6 +159,7 @@ internal class CliGlobalOptions :
             animationValues.isNotEmpty() ||
             unicodeValues.isNotEmpty() ||
             wrapValues.isNotEmpty() ||
+            noWrapMarker ||
             jobsValues.isNotEmpty()
 
     fun resolve(fallback: CliGlobalOptions): ResolvedGlobalOptions {
@@ -185,6 +192,7 @@ internal class CliGlobalOptions :
             animation = resolveAnimation(fallback),
             unicode = resolveUnicode(fallback),
             wrap = resolveWrap(fallback),
+            wrapMarker = !noWrapMarker && !fallback.noWrapMarker,
             jobs = resolveJobs(fallback),
         )
     }

@@ -1332,7 +1332,7 @@ receives its own generated TeX document and probe sequence, preserving TeX
 state isolation and value-query separation.
 
 The CLI resolves `--color`, `--progress`, `--animation`, `--unicode`, `--wrap`,
-and `--output` independently. Mordant terminal detection drives the `auto`
+`--no-wrap-marker`, and `--output` independently. Mordant terminal detection drives the `auto`
 policies: pipes and redirected streams receive no colour, no automatic
 progress, no automatic animation, and ASCII glyphs; `NO_COLOR` disables colour,
 `CLICOLOR_FORCE` forces it, and `--color always` does not force progress
@@ -1346,11 +1346,13 @@ that carries the complete glyph vocabulary; JVM Windows streams behind a `TERM`
 claim are adapted to UTF-8 and attached consoles borrow and restore code page
 `65001`, while native encodings follow the POSIX locale or Windows console code
 page. The central glyph registry defines ASCII fallbacks for the meaning arrow,
-spinner frames, rounded panel borders, rules, quote bars, and status markers.
-`--wrap` controls hanging-indent wrapping of long simple `meaning`, `value`,
-and `origin` results: `auto` wraps rich interactive text, `always` also wraps
-piped text, and `never` preserves one logical line; panels and tables keep
-their structured wrapping and JSON is unaffected.
+wrap continuation marker, spinner frames, rounded panel borders, rules, quote
+bars, and status markers. `--wrap` controls hanging-indent wrapping of long
+simple `meaning`, `value`, and `origin` results: `auto` wraps rich interactive
+text, `always` also wraps piped text, and `never` preserves one logical line.
+Display-inserted wraps end with a dim accent `↵` or `...` fallback unless
+`--no-wrap-marker` is set; panels and tables keep their structured wrapping and
+JSON is unaffected.
 
 Interactive text renders rounded outer key/value panels for `version`,
 `capabilities`, `metadata`, and `inspect`, source panels, environment endpoint

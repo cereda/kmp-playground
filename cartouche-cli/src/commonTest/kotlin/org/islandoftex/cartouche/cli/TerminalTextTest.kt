@@ -99,6 +99,83 @@ class TerminalTextTest {
     }
 
     @Test
+    fun `hanging indent marks only inserted wraps and reserves marker width`() {
+        val rendered =
+            TerminalText.wrapWithHangingIndent(
+                prefix = "meaning: \\foo -> ",
+                payload = "alpha beta gamma delta epsilon",
+                width = 30,
+                marker = "↵",
+            )
+        val lines = rendered.lines()
+
+        assertTrue(lines.size > 1)
+        assertTrue(lines.all { line -> TerminalText.visibleWidth(line) <= 30 }, "lines=$lines")
+        assertTrue(lines.drop(1).all { line -> line.startsWith(" ".repeat(17)) }, "lines=$lines")
+        assertTrue(lines.dropLast(1).all { line -> line.endsWith("↵") }, "lines=$lines")
+        assertTrue(lines.last().endsWith("epsilon"))
+        assertTrue(!lines.last().endsWith("↵"))
+
+        val ascii =
+            TerminalText.wrapWithHangingIndent(
+                prefix = "value: ",
+                payload = "one two three four five six",
+                width = 20,
+                marker = "...",
+            )
+        val asciiLines = ascii.lines()
+        assertTrue(asciiLines.size > 1)
+        assertTrue(asciiLines.all { line -> TerminalText.visibleWidth(line) <= 20 }, "lines=$asciiLines")
+        assertTrue(asciiLines.dropLast(1).all { line -> line.endsWith("...") }, "lines=$asciiLines")
+    }
+
+    @Test
+    fun `hanging indent does not mark existing payload newlines`() {
+        val rendered =
+            TerminalText.wrapWithHangingIndent(
+                prefix = "origin: ",
+                payload = "first\nsecond",
+                width = 40,
+                marker = "↵",
+            )
+        assertEquals("origin: first\n        second", rendered)
+    }
+
+    @Test
+    fun `hanging indent keeps styled marker width and final marker suppression`() {
+        val marker = "\u001B[36m\u001B[2m↵\u001B[0m"
+        val rendered =
+            TerminalText.wrapWithHangingIndent(
+                prefix = "value: ",
+                payload = "alpha beta gamma",
+                width = 20,
+                marker = marker,
+            )
+        val lines = rendered.lines()
+        assertTrue(lines.all { line -> TerminalText.visibleWidth(line) <= 20 }, "lines=$lines")
+        assertTrue(lines.first().endsWith(marker), "lines=$lines")
+        assertTrue(!lines.last().endsWith(marker), "lines=$lines")
+    }
+
+    @Test
+    fun `hanging indent without marker produces no marker`() {
+        assertEquals(
+            "short payload",
+            TerminalText.wrapWithHangingIndent("short ", "payload", 30),
+        )
+    }
+
+    @Test
+    fun `wrapping tolerates raw and incomplete escape sequences and trailing newlines`() {
+        assertTrue(TerminalText.wrap("a\u001B", 5).isNotEmpty())
+        assertTrue(TerminalText.wrap("a\u001B[31", 5).isNotEmpty())
+        assertTrue(TerminalText.wrap("\u001B]8;;url\u001BXabc", 5).isNotEmpty())
+        assertEquals(listOf("line"), TerminalText.wrap("line\n", 10))
+        assertEquals(listOf(" ", "a", "b"), TerminalText.wrap(" ab", 1))
+        assertEquals(listOf("a"), TerminalText.wrap("\u001B[31ma", 5).map(::stripAnsi))
+    }
+
+    @Test
     fun `wrapping keeps hyperlinks balanced across lines`() {
         val open = "\u001B]8;;https://example.invalid/path\u001B\\"
         val close = "\u001B]8;;\u001B\\"

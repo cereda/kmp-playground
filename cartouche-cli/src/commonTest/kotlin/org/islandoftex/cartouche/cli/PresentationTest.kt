@@ -69,6 +69,22 @@ class PresentationTest {
         assertTrue(lines.first().startsWith("meaning: \\foo -> "))
         assertTrue(lines.all { line -> line.length <= MordantTheme.MAX_CONTENT_WIDTH }, "lines=$lines")
         assertTrue(lines.drop(1).all { line -> line.startsWith(" ".repeat(17)) }, "lines=$lines")
+        assertTrue(lines.dropLast(1).all { line -> line.endsWith("...") }, "lines=$lines")
+        assertTrue(!lines.last().endsWith("..."), "lines=$lines")
+
+        val unicode =
+            PlainCliPresentation.renderResults(
+                listOf(result),
+                options.copy(wrap = WrapPolicy.ALWAYS, unicode = UnicodePolicy.ALWAYS),
+            )
+        assertTrue(unicode.lines().dropLast(1).all { line -> line.endsWith("↵") }, "lines=${unicode.lines()}")
+
+        val noMarker =
+            PlainCliPresentation.renderResults(
+                listOf(result),
+                options.copy(wrap = WrapPolicy.ALWAYS, wrapMarker = false),
+            )
+        assertTrue(noMarker.lines().dropLast(1).all { line -> !line.endsWith("...") }, "lines=${noMarker.lines()}")
     }
 
     @Test
