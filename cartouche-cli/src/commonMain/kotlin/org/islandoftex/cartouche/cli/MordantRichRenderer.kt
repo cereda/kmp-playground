@@ -75,7 +75,7 @@ internal class MordantRichRenderer(
     private fun renderBlock(result: QueryResult): String =
         when (result) {
             is QueryResult.Meaning -> renderMeaning(result)
-            is QueryResult.Value -> "${theme.label("value:")} ${result.text}"
+            is QueryResult.Value -> "${theme.label("value:")} ${theme.dim(result.text)}"
             is QueryResult.Origin -> "${theme.label("origin:")} ${clickablePath(result.origin)}"
             is QueryResult.Source -> renderSourcePanel(result)
             is QueryResult.Inspect -> renderInspectPanel(result)
@@ -88,7 +88,7 @@ internal class MordantRichRenderer(
 
     private fun renderMeaning(result: QueryResult.Meaning): String =
         "${theme.label("meaning:")} ${result.query.controlSequence} " +
-            "${theme.accent(glyphs.arrow)} ${result.text}"
+            "${theme.accent(glyphs.arrow)} ${theme.dim(result.text)}"
 
     private fun renderSourcePanel(result: QueryResult.Source): String {
         val content =

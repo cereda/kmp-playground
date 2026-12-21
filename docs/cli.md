@@ -153,8 +153,9 @@ text keeps its stable script form and JSON keeps its versioned schema:
   location and excerpt in the source column.
 - Multi-result batches add a subtle heading line for simple results.
 - `meaning` renders the result separator as `→` when Unicode is available
-  (accent-coloured when colour is enabled); literal `->` text inside meanings
-  and source excerpts is never rewritten.
+  (accent-coloured when colour is enabled); its meaning text, like the payload
+  of `value`, is dimmed when colour is enabled. Literal `->` text inside
+  meanings and source excerpts is never rewritten.
 - Interactive semantic failure diagnostics render as a compact red failure
   panel on `stderr`; non-interactive text keeps `failure (kind): message` lines
   and JSON adds no separate `stderr` diagnostics.

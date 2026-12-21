@@ -47,6 +47,29 @@ class MordantRichPresentationTest {
     }
 
     @Test
+    fun `colored meaning and value payloads are dimmed`() {
+        val meaning =
+            QueryResult.Meaning(
+                Query.Meaning(ControlSequence("par")),
+                "\\protected\\long macro:->\\par",
+            )
+        val rendered =
+            presentation(interactiveRecorder())
+                .renderResults(listOf(meaning), options(color = ColorPolicy.ALWAYS))
+
+        assertContains(rendered, "\u001B[2m")
+        assertEquals("meaning: \\par → \\protected\\long macro:->\\par", stripAnsi(rendered))
+
+        val value = QueryResult.Value(Query.Value(ControlSequence("hsize")), "345.0pt")
+        val renderedValue =
+            presentation(interactiveRecorder())
+                .renderResults(listOf(value), options(color = ColorPolicy.ALWAYS))
+
+        assertContains(renderedValue, "\u001B[2m")
+        assertEquals("value: 345.0pt", stripAnsi(renderedValue))
+    }
+
+    @Test
     fun `unicode auto degrades arrow and panels in a pipe`() {
         val result = QueryResult.Meaning(Query.Meaning(ControlSequence("foo")), "bar")
         val rendered =
