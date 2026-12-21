@@ -2,8 +2,8 @@
 
 This document is the normative capability ledger for Cartouche's comparison
 with `texdef` 1.10 (2025-02-17). It distinguishes semantic parity from typed
-differences, first-party extensions, intentional differences, work deferred to
-a later release, and features that do not belong in a library.
+differences, first-party extensions, intentional differences, and features
+that do not belong in a library.
 
 The comparison is clean-room. Cartouche uses the installed tool's public help,
 publicly documented behavior, and bounded black-box observations. It does not
@@ -35,7 +35,6 @@ prerequisites fail the contract instead of silently skipping the comparisons.
 | Equivalent, typed | The semantic capability is available, but Cartouche returns structured, scoped, or differently grouped facts. |
 | First-party extension | Cartouche exposes a capability that `texdef` 1.10 does not expose in the same form. |
 | Intentional difference | The tools expose similarly named behavior with deliberately different scope or semantics. |
-| Deferred | The capability is intentionally assigned to a later release or API. |
 | Out of scope | The capability is an editor or presentation concern rather than a library lookup. |
 
 ## Capability ledger
@@ -91,9 +90,9 @@ prerequisites fail the contract instead of silently skipping the comparisons.
 | CAP-VERSION-TOOL | Report the tool version | `--version`, `-V` alone | Intentional difference | The first-party backend has no Perl script identity; `backendVersion` reports the selected TeX engine version instead. |
 | CAP-VERSION-PACKAGE | Report a package version | `--version` with `--package` | Equivalent, typed | `Query.ComponentMetadata` with `ComponentKind.PACKAGE` returns independently optional version, date, description, and file facts. A valid declaration without optional information is successful. The same query model supports ConTeXt `PRODUCT`/`COMPONENT` declarations where only the defining file is established. |
 | CAP-VERSION-CLASS | Report a class version | `--version` with `--class` | Equivalent, typed | `Query.ComponentMetadata` with `ComponentKind.CLASS` returns independently optional version, date, description, and file facts. A valid declaration without optional information is successful. The same query model supports ConTeXt `PRODUCT`/`COMPONENT` declarations where only the defining file is established. |
-| CAP-EDIT | Open a definition in an editor | `--edit` | Out of scope | A library must not launch an editor. The CLI may offer an explicit, opt-in handoff later. |
-| CAP-EDITOR | Select an editor command | `--editor` | Out of scope | Editor selection belongs to an interactive CLI, not the inspection library. |
-| CAP-HELP | Print command help | `--help`, `-h` | Deferred | Command help belongs to the modern CLI planned for a later release. |
+| CAP-EDIT | Open a definition in an editor | `--edit` | Out of scope | The library does not launch an editor. The CLI provides an explicit opt-in `edit` command. |
+| CAP-EDITOR | Select an editor command | `--editor` | Out of scope | Editor selection is a CLI concern, not an inspection-library concern; the CLI exposes `--editor` and repeatable `--editor-argument`. |
+| CAP-HELP | Print command help | `--help`, `-h` | Equivalent | The CLI provides `--help` and command-specific help without invoking a backend or TeX. |
 | CAP-MULTIPLE-NAMES | Inspect several names in one invocation | repeated command-name arguments | Equivalent | Target-scoped `InspectionScope.executeAll` preserves query order and returns one result per query. |
 | CAP-INSPECT-COMPOSITE | Inspect all applicable facts | unavailable | First-party extension | `Query.Inspect` returns meaning, value, origin, and source in that order and retains partial facts. |
 | CAP-UNSUPPORTED-FACTS | Distinguish unsupported facts from failures | unavailable | First-party extension | `FactResult.Unsupported` is distinct from `FactResult.Failure`; inside a composite result, only an actual fact failure makes a containing report's `hasFailure` true. A whole unsupported query is a top-level failure. |
@@ -163,7 +162,7 @@ This distinction is deliberate:
 
 - `InspectionContext.Environment("name")` means **inspect inside** that
   environment and corresponds to `--environment=name`.
-- An environment endpoint query means **inspect `\name` and `\endname`** and
+- An environment endpoint query means inspecting `\name` and `\endname` and
   corresponds to the `--Environment` flag followed by the positional name.
 
 Source lookup for an endpoint is not always a pair. Alias chains can make

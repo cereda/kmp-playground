@@ -9,6 +9,7 @@ import org.islandoftex.cartouche.ComponentKind
 import org.islandoftex.cartouche.ControlSequence
 import org.islandoftex.cartouche.DefinitionCatalogDetail
 import org.islandoftex.cartouche.DefinitionCatalogScope
+import org.islandoftex.cartouche.DefinitionOrigin
 import org.islandoftex.cartouche.DefinitionVisibility
 import org.islandoftex.cartouche.EnvironmentFileDependency
 import org.islandoftex.cartouche.FactResult
@@ -50,6 +51,7 @@ class CommandsTest {
             "origin",
             "source",
             "definitions",
+            "components",
             "environment",
             "pgf",
             "metadata",
@@ -57,6 +59,7 @@ class CommandsTest {
             "capabilities",
             "cache",
             "version",
+            "repl",
             "edit",
             "completion",
         ).forEach { command -> assertContains(result.stdout, command) }
@@ -682,6 +685,227 @@ class CommandsTest {
     }
 
     @Test
+    fun `definitions literal search filters case-insensitively and preserves order`() {
+        val executor = RecordingExecutor(responder = ::searchCatalogResult)
+
+        val result = testCli("definitions --target latex --search ALPH", executor = executor)
+
+        result.requireStatus(0)
+        assertContains(result.stdout, "file: /tmp/definitions.tex")
+        assertContains(result.stdout, "\\alpha: meaning")
+        assertContains(result.stdout, "\\alphabet: meaning")
+        assertFalse(result.stdout.contains("\\beta"))
+        assertFalse(result.stdout.contains("gamma"))
+        assertFalse(result.stdout.contains("/tmp/other.tex"))
+        assertTrue(result.stdout.indexOf("\\alpha") < result.stdout.indexOf("\\alphabet"))
+        val query =
+            assertIs<Query.DefinitionCatalog>(
+                executor.requests
+                    .single()
+                    .queries
+                    .single(),
+            )
+        assertEquals(DefinitionCatalogScope.SELECTED_COMPONENTS, query.scope)
+    }
+
+    @Test
+    fun `definitions regex search is case-sensitive and validates modes and patterns`() {
+        val executor = RecordingExecutor(responder = ::searchCatalogResult)
+
+        val exact = testCli("definitions --search=^alpha$ --search-mode regex", executor = executor)
+
+        exact.requireStatus(0)
+        assertContains(exact.stdout, "\\alpha: meaning")
+        assertFalse(exact.stdout.contains("\\alphabet"))
+        assertFalse(exact.stdout.contains("\\beta"))
+        val upper =
+            testCli(
+                "definitions --search=^ALPHA$ --search-mode regex",
+                executor = RecordingExecutor(responder = ::searchCatalogResult),
+            )
+        upper.requireStatus(0)
+        assertContains(upper.stdout, "catalog: <empty>")
+        val json =
+            testCli(
+                "--output json definitions --search zzz",
+                executor = RecordingExecutor(responder = ::searchCatalogResult),
+            )
+        json.requireStatus(0)
+        assertContains(json.stdout, "\"files\":[]")
+        listOf(
+            "definitions --search-mode regex",
+            "definitions --search-mode literal",
+            "definitions --search [ --search-mode regex",
+            "definitions --search a --search b",
+            "definitions --search a --search-mode literal --search-mode regex",
+            "definitions --search a --search-mode nope",
+        ).forEach { arguments ->
+            val rejected = RecordingExecutor()
+            testCli(arguments, executor = rejected).requireStatus(2)
+            assertTrue(rejected.requests.isEmpty())
+        }
+    }
+
+    @Test
+    fun `components reports LaTeX selections without executing a backend`() {
+        val executor =
+            RecordingExecutor(available = false).apply {
+                ensureFailure = CliFailureException(ExitCode.MISSING_ASSET, "should not run")
+            }
+        val result =
+            testCli(
+                "components --target latex --class article --class-option 11pt " +
+                    "--package amsmath --package xparse --package-option log-declarations=false " +
+                    "--backend engine --jobs 3",
+                executor = executor,
+            )
+
+        result.requireStatus(0)
+        assertEquals(
+            """
+            target: latex
+            engine: pdf
+            development: false
+            class: article
+            class-option: 11pt
+            package: amsmath
+            package: xparse
+            package-option: log-declarations=false
+            """.trimIndent(),
+            result.stdout.trim(),
+        )
+        assertTrue(executor.ensuredBackends.isEmpty())
+        assertTrue(executor.requests.isEmpty())
+        assertTrue(executor.capabilityRequests.isEmpty())
+    }
+
+    @Test
+    fun `components JSON mirrors session selections and null fields`() {
+        val result =
+            testCli(
+                "--output json components --target latex --class article --class-option 11pt " +
+                    "--package amsmath --package-option fleqn",
+                executor = RecordingExecutor(),
+            )
+
+        result.requireStatus(0)
+        assertContains(result.stdout, "\"schemaVersion\":1")
+        assertContains(
+            result.stdout,
+            "\"target\":{\"format\":\"latex\",\"engine\":\"pdf\",\"development\":false}",
+        )
+        assertContains(
+            result.stdout,
+            "\"documentClass\":{\"name\":\"article\",\"options\":[\"11pt\"]}",
+        )
+        assertContains(
+            result.stdout,
+            "\"dependencies\":[{\"kind\":\"package\",\"name\":\"amsmath\",\"options\":[\"fleqn\"]}]",
+        )
+        assertFalse(result.stdout.contains("\"backend\""))
+        assertFalse(result.stdout.contains("\"exitCode\""))
+    }
+
+    @Test
+    fun `components reports plain and ConTeXt selections in declaration order`() {
+        val plain = testCli("components --input answers.tex --input more.tex")
+        plain.requireStatus(0)
+        assertEquals(
+            "target: plain\nengine: pdf\ndevelopment: false\ninput: answers.tex\ninput: more.tex",
+            plain.stdout.trim(),
+        )
+        val plainJson = testCli("--output json components --input answers.tex")
+        plainJson.requireStatus(0)
+        assertContains(plainJson.stdout, "\"documentClass\":null")
+        assertContains(
+            plainJson.stdout,
+            "\"dependencies\":[{\"kind\":\"input\",\"path\":\"answers.tex\"}]",
+        )
+        val context =
+            testCli(
+                "components --target context --engine luametatex --module mymodule " +
+                    "--environment-file myenv.tex --product myproduct.tex " +
+                    "--component mycomponent.tex",
+            )
+        context.requireStatus(0)
+        assertEquals(
+            """
+            target: context
+            engine: luametatex
+            development: false
+            module: mymodule
+            environment-file: myenv.tex
+            product: myproduct.tex
+            component: mycomponent.tex
+            """.trimIndent(),
+            context.stdout.trim(),
+        )
+        val contextJson =
+            testCli(
+                "--output json components --target context --engine luametatex " +
+                    "--module mymodule --environment-file myenv.tex",
+            )
+        contextJson.requireStatus(0)
+        assertContains(contextJson.stdout, "\"kind\":\"module\",\"name\":\"mymodule\"")
+        assertContains(contextJson.stdout, "\"kind\":\"environment-file\",\"name\":\"myenv.tex\"")
+        val empty = testCli("components")
+        empty.requireStatus(0)
+        assertEquals("target: plain\nengine: pdf\ndevelopment: false", empty.stdout.trim())
+    }
+
+    @Test
+    fun `components rejects invalid selections and non-component options`() {
+        listOf(
+            "components --target plain --class article",
+            "components --target plain --package amsmath",
+            "components --target latex --input answers.tex",
+            "components --target latex --module mymodule",
+            "components --target context --module mymodule",
+            "components --target context --engine luametatex --development",
+            "components --target latex --class-option 11pt",
+            "components --target latex --class article --class report",
+            "components --target latex --package amsmath --package amsmath",
+            "components --target latex --package-option fleqn",
+            "components --target latex --context environment:itemize",
+            "components --target latex --tex-option=-foo",
+            "components --target latex --temporary-directory /tmp/cartouche",
+        ).forEach { arguments ->
+            val executor = RecordingExecutor()
+            testCli(arguments, executor = executor).requireStatus(2)
+            assertTrue(executor.ensuredBackends.isEmpty())
+            assertTrue(executor.requests.isEmpty())
+            assertTrue(executor.capabilityRequests.isEmpty())
+        }
+    }
+
+    @Test
+    fun `components renders through the shared presentation panel`() {
+        val presentation = RecordingPresentation()
+        val executor = RecordingExecutor()
+
+        val result =
+            testCli(
+                "components --target latex --package amsmath",
+                executor = executor,
+                presentation = presentation,
+            )
+
+        result.requireStatus(0)
+        assertEquals(listOf("Components"), presentation.panelTitles)
+        assertEquals(
+            listOf(
+                "target" to "latex",
+                "engine" to "pdf",
+                "development" to "false",
+                "package" to "amsmath",
+            ),
+            presentation.keyValueRows.single(),
+        )
+        assertTrue(presentation.renderedResults.isEmpty())
+        assertTrue(presentation.renderedTexts.isEmpty())
+    }
+
+    @Test
     fun `environment and PGF resolve build their queries`() {
         val environmentExecutor = RecordingExecutor()
         testCli("environment quote", executor = environmentExecutor).requireStatus(0)
@@ -948,5 +1172,47 @@ class CommandsTest {
         val environment = testCli("--output json environment quote", executor = executor)
         environment.requireStatus(0)
         assertContains(environment.stdout, "\"kind\":\"environment-endpoints\"")
+    }
+
+    private fun searchCatalogResult(query: Query<*>): QueryResult {
+        val catalogQuery = assertIs<Query.DefinitionCatalog>(query)
+        return QueryResult.DefinitionCatalog(
+            query = catalogQuery,
+            files =
+                listOf(
+                    QueryResult.DefinitionFile(
+                        origin = definitionOrigin(),
+                        definitions =
+                            listOf(
+                                QueryResult.DefinitionEntry(
+                                    ControlSequence("alpha"),
+                                    "meaning",
+                                    null,
+                                ),
+                                QueryResult.DefinitionEntry(
+                                    ControlSequence("alphabet"),
+                                    "meaning",
+                                    null,
+                                ),
+                                QueryResult.DefinitionEntry(
+                                    ControlSequence("beta"),
+                                    "meaning",
+                                    null,
+                                ),
+                            ),
+                    ),
+                    QueryResult.DefinitionFile(
+                        origin = DefinitionOrigin("other.tex", "/tmp/other.tex"),
+                        definitions =
+                            listOf(
+                                QueryResult.DefinitionEntry(
+                                    ControlSequence("gamma"),
+                                    "meaning",
+                                    null,
+                                ),
+                            ),
+                    ),
+                ),
+        )
     }
 }

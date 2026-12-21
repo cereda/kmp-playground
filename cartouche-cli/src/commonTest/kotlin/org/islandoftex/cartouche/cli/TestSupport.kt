@@ -173,6 +173,7 @@ internal fun testCli(
     presentation: CliPresentation = PlainCliPresentation,
     cacheDirectory: String? = null,
     cacheOperations: CacheOperations = DefaultCacheOperations(cacheDirectory),
+    replInput: ReplInput? = null,
 ): CliktCommandTestResult {
     val preParsed = PreParsedPackageOptions()
     val args = preprocessArguments(CommandLineParser.tokenize(argv), preParsed)
@@ -187,9 +188,25 @@ internal fun testCli(
             presentation = presentation,
             cacheDirectory = cacheDirectory,
             cacheOperations = cacheOperations,
+            replInput = replInput ?: LazyReplInput { platformReplInput() },
         )
     return command.testWithCartoucheExitCodes(args)
 }
+
+internal class ScriptedReplInput(
+    private val reads: List<ReplRead>,
+) : ReplInput {
+    private var index = 0
+
+    override fun readLine(): ReplRead =
+        if (index < reads.size) {
+            reads[index++]
+        } else {
+            ReplRead.End
+        }
+}
+
+internal fun scriptedReplInput(vararg lines: String): ReplInput = ScriptedReplInput(lines.map(ReplRead::Line))
 
 internal fun CliktCommand.testWithCartoucheExitCodes(arguments: List<String>): CliktCommandTestResult =
     test(arguments) { parsedArguments ->

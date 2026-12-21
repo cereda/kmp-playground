@@ -98,6 +98,25 @@ class JvmMainTest {
     }
 
     @Test
+    fun `JvmReplInput reads strict UTF-8 lines from a byte stream`() {
+        val input = JvmReplInput(ByteArrayInputStream("first\r\nsecond\n".toByteArray(Charsets.UTF_8)))
+
+        assertEquals(ReplRead.Line("first"), input.readLine())
+        assertEquals(ReplRead.Line("second"), input.readLine())
+        assertEquals(ReplRead.End, input.readLine())
+        val malformed = JvmReplInput(ByteArrayInputStream(byteArrayOf(0xC3.toByte(), 0x28)))
+        assertEquals(ReplRead.MalformedUtf8, malformed.readLine())
+        assertEquals(
+            0,
+            runCli(
+                arrayOf("repl"),
+                executor = RecordingExecutor(),
+                replInput = JvmReplInput(ByteArrayInputStream("exit\n".toByteArray(Charsets.UTF_8))),
+            ),
+        )
+    }
+
+    @Test
     fun `JvmRequestLoader reads files and standard input as strict UTF-8`() {
         val loader = JvmRequestLoader()
         val file = Files.createTempFile("cartouche-request", ".json")

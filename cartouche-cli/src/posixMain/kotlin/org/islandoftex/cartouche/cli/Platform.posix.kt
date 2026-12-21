@@ -26,6 +26,7 @@ import platform.posix.closedir
 import platform.posix.execv
 import platform.posix.fclose
 import platform.posix.ferror
+import platform.posix.fgetc
 import platform.posix.fopen
 import platform.posix.fork
 import platform.posix.fread
@@ -37,6 +38,8 @@ import kotlin.experimental.ExperimentalNativeApi
 internal actual fun platformRequestFileSystem(): RequestFileSystem = PosixRequestFileSystem
 
 internal actual fun platformEditorLauncher(): EditorLauncher = PosixEditorLauncher()
+
+internal actual fun platformReplInput(): ReplInput = PosixReplInput()
 
 internal actual fun preparePlatformCliRuntime(): PlatformCliRuntime =
     PlatformCliRuntime(
@@ -92,6 +95,20 @@ internal object PosixRequestFileSystem : RequestFileSystem {
     }
 
     private const val READ_BUFFER_SIZE = 8192
+}
+
+internal class PosixReplInput : ReplInput {
+    private val delegate =
+        BufferedLineReplInput {
+            val value = fgetc(platform.posix.stdin)
+            when {
+                value >= 0 -> value
+                ferror(platform.posix.stdin) != 0 -> REPL_READ_FAILURE
+                else -> REPL_READ_EOF
+            }
+        }
+
+    override fun readLine(): ReplRead = delegate.readLine()
 }
 
 internal class PosixEditorLauncher : EditorLauncher {

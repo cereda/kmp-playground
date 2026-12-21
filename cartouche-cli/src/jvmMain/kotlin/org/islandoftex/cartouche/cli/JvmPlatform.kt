@@ -3,7 +3,9 @@ package org.islandoftex.cartouche.cli
 
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import java.io.BufferedInputStream
 import java.io.IOException
+import java.io.InputStream
 import java.nio.file.Files
 import java.nio.file.InvalidPathException
 import java.nio.file.Path
@@ -18,6 +20,8 @@ internal actual val platformCliEnvironment: CliEnvironment = JvmCliEnvironment
 internal actual fun platformRequestFileSystem(): RequestFileSystem = JvmRequestFileSystem
 
 internal actual fun platformEditorLauncher(): EditorLauncher = JvmEditorLauncher()
+
+internal actual fun platformReplInput(): ReplInput = JvmReplInput()
 
 internal actual fun platformCliPresentation(environment: CliEnvironment): CliPresentation =
     MordantCliPresentation(environment = environment)
@@ -69,6 +73,22 @@ internal object JvmRequestFileSystem : RequestFileSystem {
         } catch (_: IOException) {
             null
         }
+}
+
+internal class JvmReplInput(
+    input: InputStream = System.`in`,
+) : ReplInput {
+    private val buffered = BufferedInputStream(input)
+    private val delegate =
+        BufferedLineReplInput {
+            try {
+                buffered.read()
+            } catch (_: IOException) {
+                REPL_READ_FAILURE
+            }
+        }
+
+    override fun readLine(): ReplRead = delegate.readLine()
 }
 
 internal class JvmEditorLauncher : EditorLauncher {

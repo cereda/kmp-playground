@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
+@file:Suppress("LargeClass")
+
 package org.islandoftex.cartouche.cli
 
 import org.islandoftex.cartouche.BackendCapabilities
@@ -279,6 +281,39 @@ class RenderingTest {
         assertContains(json, "\"kind\":\"environment-endpoints\"")
         assertContains(json, "\"begin\":{\"controlSequence\":\"\\\\quote\"")
         assertContains(json, "\"exitCode\":null")
+    }
+
+    @Test
+    fun `components rows and JSON mirror declared session selections`() {
+        val latex =
+            InspectionSession(
+                target = TeXTarget.LaTeX(),
+                documentClass = DocumentClass("article", listOf("11pt")),
+                dependencies = listOf(PackageDependency("amsmath", listOf("fleqn"))),
+            )
+        assertEquals(
+            listOf(
+                "target" to "latex",
+                "engine" to "pdf",
+                "development" to "false",
+                "class" to "article",
+                "class-option" to "11pt",
+                "package" to "amsmath",
+                "package-option" to "fleqn",
+            ),
+            componentsTextRows(latex),
+        )
+        val latexJson = renderComponentsJson(latex)
+        assertContains(latexJson, "\"schemaVersion\":1")
+        assertContains(latexJson, "\"target\":{\"format\":\"latex\",\"engine\":\"pdf\",\"development\":false}")
+        assertContains(latexJson, "\"documentClass\":{\"name\":\"article\",\"options\":[\"11pt\"]}")
+        assertContains(
+            latexJson,
+            "\"dependencies\":[{\"kind\":\"package\",\"name\":\"amsmath\",\"options\":[\"fleqn\"]}]",
+        )
+        val plainJson = renderComponentsJson(InspectionSession(TeXTarget.Plain()))
+        assertContains(plainJson, "\"documentClass\":null")
+        assertContains(plainJson, "\"dependencies\":[]")
     }
 
     @Test

@@ -46,6 +46,8 @@ internal actual fun platformRequestFileSystem(): RequestFileSystem = MingwReques
 
 internal actual fun platformEditorLauncher(): EditorLauncher = MingwEditorLauncher()
 
+internal actual fun platformReplInput(): ReplInput = MingwReplInput()
+
 internal actual fun preparePlatformCliRuntime(): PlatformCliRuntime =
     PlatformCliRuntime(
         environment = platformCliEnvironment,
@@ -129,6 +131,46 @@ internal object MingwRequestFileSystem : RequestFileSystem {
     }
 
     private const val READ_BUFFER_SIZE = 8192
+}
+
+internal class MingwReplInput : ReplInput {
+    private val delegate =
+        BufferedLineReplInput {
+            val handle = GetStdHandle(STD_INPUT_HANDLE)
+            if (handle == null || handle == INVALID_HANDLE_VALUE) {
+                REPL_READ_FAILURE
+            } else {
+                memScoped {
+                    val buffer = allocArray<ByteVar>(1)
+                    val count = alloc<UIntVar>()
+                    val read = ReadFile(handle, buffer, 1u, count.ptr, null)
+                    when {
+                        read == 0 -> {
+                            val error = GetLastError()
+                            if (error == ERROR_BROKEN_PIPE.toUInt() || error == ERROR_HANDLE_EOF.toUInt()) {
+                                REPL_READ_EOF
+                            } else {
+                                REPL_READ_FAILURE
+                            }
+                        }
+
+                        count.value.toInt() == 0 -> {
+                            REPL_READ_EOF
+                        }
+
+                        else -> {
+                            buffer[0].toInt() and BYTE_MASK
+                        }
+                    }
+                }
+            }
+        }
+
+    override fun readLine(): ReplRead = delegate.readLine()
+
+    private companion object {
+        const val BYTE_MASK = 0xFF
+    }
 }
 
 internal class MingwEditorLauncher : EditorLauncher {

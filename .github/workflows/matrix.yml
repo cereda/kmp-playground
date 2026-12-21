@@ -135,7 +135,7 @@ jobs:
             exit 1
           fi
           help_output=$(run_arm --help)
-          for name in inspect meaning value origin source definitions environment pgf metadata request capabilities cache version edit completion; do
+          for name in inspect meaning value origin source definitions components environment pgf metadata request capabilities cache version repl edit completion; do
             case "$help_output" in
               *"$name"*) ;;
               *) echo "ARM64 help missing $name" >&2; exit 1 ;;
@@ -151,6 +151,24 @@ jobs:
             *cartouche*) ;;
             *) echo "ARM64 completion malformed" >&2; exit 1 ;;
           esac
+          components_output=$(run_arm components --target latex --package amsmath)
+          case "$components_output" in
+            *"package: amsmath"*) ;;
+            *) echo "ARM64 components output malformed" >&2; exit 1 ;;
+          esac
+          repl_output=$(printf 'components --target plain\r\nexit\r\n' | run_arm repl)
+          case "$repl_output" in
+            *"target: plain"*) ;;
+            *) echo "ARM64 repl output malformed" >&2; exit 1 ;;
+          esac
+          set +e
+          printf '\303(' | run_arm repl >/dev/null 2>&1
+          status=$?
+          set -e
+          if [ "$status" -ne 2 ]; then
+            echo "ARM64 malformed repl UTF-8 status was $status" >&2
+            exit 1
+          fi
           set +e
           run_arm --progress maybe meaning >/dev/null 2>&1
           status=$?

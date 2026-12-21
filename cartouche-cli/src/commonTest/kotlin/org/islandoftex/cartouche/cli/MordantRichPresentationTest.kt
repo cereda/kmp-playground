@@ -11,14 +11,18 @@ import org.islandoftex.cartouche.DefinitionCatalogDetail
 import org.islandoftex.cartouche.DefinitionCatalogScope
 import org.islandoftex.cartouche.DefinitionOrigin
 import org.islandoftex.cartouche.DefinitionVisibility
+import org.islandoftex.cartouche.DocumentClass
 import org.islandoftex.cartouche.FactResult
 import org.islandoftex.cartouche.InspectionDiagnostic
 import org.islandoftex.cartouche.InspectionFailureKind
+import org.islandoftex.cartouche.InspectionSession
 import org.islandoftex.cartouche.PGFKeyMode
+import org.islandoftex.cartouche.PackageDependency
 import org.islandoftex.cartouche.Query
 import org.islandoftex.cartouche.QueryResult
 import org.islandoftex.cartouche.SourceExcerpt
 import org.islandoftex.cartouche.SourceLocation
+import org.islandoftex.cartouche.TeXTarget
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
@@ -345,6 +349,27 @@ class MordantRichPresentationTest {
         assertContains(rendered, "◌ origin")
         assertContains(rendered, "✓ source")
         assertContains(rendered, "/file.tex:1")
+    }
+
+    @Test
+    fun `components panels render ordered selection rows interactively`() {
+        val rows =
+            componentsTextRows(
+                InspectionSession(
+                    target = TeXTarget.LaTeX(),
+                    documentClass = DocumentClass("article", listOf("11pt")),
+                    dependencies = listOf(PackageDependency("amsmath", listOf("fleqn"))),
+                ),
+            )
+
+        val rendered =
+            presentation(interactiveRecorder())
+                .renderPanel("Components", rows, options(color = ColorPolicy.NEVER))
+
+        assertTrue(rendered.startsWith("╭─ Components "))
+        assertContains(rendered, "class-option")
+        assertContains(rendered, "package-option")
+        assertContains(rendered, "fleqn")
     }
 
     @Test

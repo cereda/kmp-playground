@@ -18,6 +18,7 @@ import org.islandoftex.cartouche.ComponentDependency
 import org.islandoftex.cartouche.ControlSequence
 import org.islandoftex.cartouche.DefinitionCatalogDetail
 import org.islandoftex.cartouche.DefinitionOrigin
+import org.islandoftex.cartouche.DocumentClass
 import org.islandoftex.cartouche.EnvironmentFileDependency
 import org.islandoftex.cartouche.FactResult
 import org.islandoftex.cartouche.InputDependency
@@ -234,6 +235,58 @@ internal fun renderCapabilitiesText(capabilities: BackendCapabilities): String {
     val rows = capabilitiesTextRows(capabilities)
     return formatKeyValues(rows)
 }
+
+internal fun componentsTextRows(session: InspectionSession): List<Pair<String, String>> =
+    buildList {
+        add("target" to session.target.format.cliName)
+        add("engine" to session.target.engine.cliName)
+        add("development" to ((session.target as? TeXTarget.LaTeX)?.development ?: false).toString())
+        session.documentClass?.let { documentClass ->
+            add("class" to documentClass.name)
+            documentClass.options.forEach { option -> add("class-option" to option) }
+        }
+        session.dependencies.forEach { dependency ->
+            when (dependency) {
+                is InputDependency -> {
+                    add("input" to dependency.name)
+                }
+
+                is PackageDependency -> {
+                    add("package" to dependency.name)
+                    dependency.options.forEach { option -> add("package-option" to option) }
+                }
+
+                is ModuleDependency -> {
+                    add("module" to dependency.name)
+                }
+
+                is EnvironmentFileDependency -> {
+                    add("environment-file" to dependency.name)
+                }
+
+                is ProductDependency -> {
+                    add("product" to dependency.name)
+                }
+
+                is ComponentDependency -> {
+                    add("component" to dependency.name)
+                }
+            }
+        }
+    }
+
+internal fun renderComponentsJson(session: InspectionSession): String =
+    buildJsonObject {
+        put("schemaVersion", 1)
+        put("target", targetJson(session.target))
+        put("documentClass", documentClassJson(session.documentClass))
+        put(
+            "dependencies",
+            buildJsonArray {
+                session.dependencies.forEach { dependency -> add(dependencyJson(dependency)) }
+            },
+        )
+    }.toString()
 
 internal fun renderCapabilitiesJson(capabilities: BackendCapabilities): String =
     buildJsonObject {
@@ -574,18 +627,7 @@ private fun sourceJson(excerpt: SourceExcerpt): JsonObject =
 private fun sessionJson(session: InspectionSession): JsonObject =
     buildJsonObject {
         put("target", targetJson(session.target))
-        val documentClass = session.documentClass
-        put(
-            "documentClass",
-            if (documentClass == null) {
-                JsonNull
-            } else {
-                buildJsonObject {
-                    put("name", documentClass.name)
-                    put("options", JsonArray(documentClass.options.map(::JsonPrimitive)))
-                }
-            },
-        )
+        put("documentClass", documentClassJson(session.documentClass))
         put(
             "dependencies",
             buildJsonArray {
@@ -602,6 +644,16 @@ private fun sessionJson(session: InspectionSession): JsonObject =
         )
         put("texOptions", JsonArray(session.texOptions.map(::JsonPrimitive)))
         put("temporaryDirectory", session.temporaryDirectory?.let(::JsonPrimitive) ?: JsonNull)
+    }
+
+private fun documentClassJson(documentClass: DocumentClass?): JsonElement =
+    if (documentClass == null) {
+        JsonNull
+    } else {
+        buildJsonObject {
+            put("name", documentClass.name)
+            put("options", JsonArray(documentClass.options.map(::JsonPrimitive)))
+        }
     }
 
 private fun targetJson(target: TeXTarget): JsonObject =

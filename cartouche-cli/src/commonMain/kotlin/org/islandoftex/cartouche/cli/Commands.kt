@@ -3,6 +3,7 @@ package org.islandoftex.cartouche.cli
 
 import com.github.ajalt.clikt.completion.CompletionCommand
 import com.github.ajalt.clikt.core.CliktCommand
+import com.github.ajalt.clikt.core.CliktError
 import com.github.ajalt.clikt.core.Context
 import com.github.ajalt.clikt.core.ProgramResult
 import com.github.ajalt.clikt.core.subcommands
@@ -13,6 +14,7 @@ import com.github.ajalt.clikt.parameters.options.counted
 import com.github.ajalt.clikt.parameters.options.multiple
 import com.github.ajalt.clikt.parameters.options.option
 import com.github.ajalt.clikt.parameters.options.versionOption
+import com.github.ajalt.clikt.parsers.CommandLineParser
 import org.islandoftex.cartouche.ComponentKind
 import org.islandoftex.cartouche.ControlSequence
 import org.islandoftex.cartouche.DefinitionCatalogDetail
@@ -39,11 +41,14 @@ internal class CartoucheCli(
     cacheDirectory: String? = null,
     cacheDirectoryProvider: (() -> String?)? = null,
     cacheOperations: CacheOperations? = null,
+    internal val replInput: ReplInput = LazyReplInput { platformReplInput() },
+    internal val insideRepl: Boolean = false,
 ) : CliktCommand("cartouche") {
     private val explicitCacheDirectory: String? = cacheDirectory
+    private val cacheProvider: (() -> String?)? = cacheDirectoryProvider
     private val cacheOperationsOverride: CacheOperations? = cacheOperations
     internal val cacheDirectory: String? by lazy(LazyThreadSafetyMode.NONE) {
-        cacheDirectoryProvider?.invoke() ?: explicitCacheDirectory
+        cacheProvider?.invoke() ?: explicitCacheDirectory
     }
     internal val cacheOperations: CacheOperations by lazy(LazyThreadSafetyMode.NONE) {
         cacheOperationsOverride ?: DefaultCacheOperations(cacheDirectory)
@@ -60,6 +65,7 @@ internal class CartoucheCli(
             OriginCommand(root = this, executor = executor, preParsed = preParsed),
             SourceCommand(root = this, executor = executor, preParsed = preParsed),
             DefinitionsCommand(root = this, executor = executor, preParsed = preParsed),
+            ComponentsCommand(root = this, executor = executor, preParsed = preParsed),
             EnvironmentCommand(root = this, executor = executor, preParsed = preParsed),
             PgfCommand(root = this, executor = executor, preParsed = preParsed),
             MetadataCommand(root = this, executor = executor, preParsed = preParsed),
@@ -71,6 +77,7 @@ internal class CartoucheCli(
             CapabilitiesCommand(root = this, executor = executor),
             CacheCommand(root = this, executor = executor),
             VersionCommand(root = this, executor = executor),
+            ReplCommand(root = this, executor = executor),
             EditCommand(
                 root = this,
                 executor = executor,
@@ -90,6 +97,22 @@ internal class CartoucheCli(
     override fun run() {
         // Subcommands perform the inspection work.
     }
+
+    internal fun createLineCommand(preParsed: PreParsedPackageOptions): CartoucheCli =
+        CartoucheCli(
+            executor = executor,
+            requestLoader = requestLoader,
+            editorLauncher = editorLauncher,
+            environment = environment,
+            version = cliVersion,
+            preParsed = preParsed,
+            presentation = presentation,
+            cacheDirectory = explicitCacheDirectory,
+            cacheDirectoryProvider = cacheProvider,
+            cacheOperations = cacheOperationsOverride,
+            replInput = replInput,
+            insideRepl = true,
+        )
 }
 
 internal abstract class CartoucheCommand(
@@ -119,6 +142,7 @@ internal abstract class CartoucheCommand(
     protected fun runRequests(
         requests: List<InspectionRequest>,
         globals: ResolvedGlobalOptions,
+        transformResult: (QueryResult) -> QueryResult = { result -> result },
     ) {
         requests.forEach { request -> executor.ensureAvailable(request.backend) }
         val queryCount = requests.sumOf { request -> request.queries.size }
@@ -126,8 +150,12 @@ internal abstract class CartoucheCommand(
             presentation.withProgress(progressMessage(queryCount, requests.size), globals) {
                 executor.executeAll(requests, globals.jobs)
             }
+        val transformedReports =
+            reports.map { report ->
+                report.copy(results = report.results.map(transformResult))
+            }
         val plans =
-            requests.zip(reports).map { (request, report) ->
+            requests.zip(transformedReports).map { (request, report) ->
                 ExecutedPlan(request, report)
             }
         val exitCode = exitCodeFor(plans)
@@ -179,6 +207,8 @@ internal abstract class InspectionCommand(
 
     protected abstract fun buildQueries(): List<Query<*>>
 
+    protected open fun transformResult(result: QueryResult): QueryResult = result
+
     final override fun executeCommand() {
         val globals = resolveGlobals()
         val session = sessionOptions.toSession()
@@ -194,7 +224,7 @@ internal abstract class InspectionCommand(
             } catch (invalid: IllegalArgumentException) {
                 usageError(invalid.message ?: "The inspection request is invalid.")
             }
-        runRequests(listOf(request), globals)
+        runRequests(listOf(request), globals) { result -> transformResult(result) }
     }
 }
 
@@ -323,6 +353,20 @@ internal class DefinitionsCommand(
         metavar = "REGEX",
     ).multiple()
 
+    private val searchValues by option(
+        "--search",
+        help = "Keeps definitions whose canonical names match the search pattern.",
+        metavar = "PATTERN",
+    ).multiple()
+
+    private val searchModeValues by option(
+        "--search-mode",
+        help = "Selects literal or regular-expression search matching.",
+        metavar = "MODE",
+    ).multiple()
+
+    private var searchFilter: ((String) -> Boolean)? = null
+
     override fun buildQueries(): List<Query<*>> {
         val scope =
             scopeValues.singleChoice(
@@ -349,6 +393,7 @@ internal class DefinitionsCommand(
                     "full" to DefinitionCatalogDetail.FULL,
                 ),
             )
+        configureSearch()
         return listOf(
             Query.DefinitionCatalog(
                 scope = scope,
@@ -358,6 +403,158 @@ internal class DefinitionsCommand(
                 ignoredPatterns = ignoredPatterns,
             ),
         )
+    }
+
+    override fun transformResult(result: QueryResult): QueryResult {
+        val filter = searchFilter
+        if (filter == null || result !is QueryResult.DefinitionCatalog) {
+            return result
+        }
+        val files =
+            result.files.mapNotNull { file ->
+                val definitions =
+                    file.definitions.filter { entry -> filter(entry.controlSequence.name) }
+                if (definitions.isEmpty()) {
+                    null
+                } else {
+                    QueryResult.DefinitionFile(file.origin, definitions)
+                }
+            }
+        return QueryResult.DefinitionCatalog(result.query, files)
+    }
+
+    private fun configureSearch() {
+        val pattern = searchValues.singleOptionOrNull("--search")
+        val modeValues = searchModeValues.toList()
+        if (pattern == null && modeValues.isNotEmpty()) {
+            usageError("The --search-mode option requires --search.")
+        }
+        val mode =
+            if (modeValues.isEmpty()) {
+                "literal"
+            } else {
+                modeValues.singleChoice(
+                    "--search-mode",
+                    mapOf("literal" to "literal", "regex" to "regex"),
+                )
+            }
+        searchFilter =
+            pattern?.let { value ->
+                searchMatcher(value, mode)
+            }
+    }
+
+    private fun searchMatcher(
+        pattern: String,
+        mode: String,
+    ): (String) -> Boolean {
+        when (mode) {
+            "literal" -> {
+                return { name -> name.contains(pattern, ignoreCase = true) }
+            }
+
+            "regex" -> {
+                val regex =
+                    try {
+                        Regex(pattern)
+                    } catch (failure: IllegalArgumentException) {
+                        usageError(
+                            "Invalid regular expression for --search: '$pattern'. " +
+                                (failure.message ?: "Invalid pattern."),
+                        )
+                    }
+                return { name -> regex.containsMatchIn(name) }
+            }
+
+            else -> {
+                error("Unreachable search mode: $mode")
+            }
+        }
+    }
+}
+
+internal class ComponentsCommand(
+    root: CartoucheCli,
+    executor: InspectionExecutor,
+    preParsed: PreParsedPackageOptions,
+) : CartoucheCommand(
+        name = "components",
+        root = root,
+        executor = executor,
+        commandHelp = "Reports the declared target and component selections of an inspection session.",
+    ) {
+    private val sessionOptions by SessionOptions(preParsed)
+
+    override fun executeCommand() {
+        val globals = resolveGlobals()
+        val session = sessionOptions.toComponentSession()
+        val rendered =
+            when (globals.output) {
+                OutputFormat.TEXT -> {
+                    presentation.renderPanel(
+                        "Components",
+                        componentsTextRows(session),
+                        globals,
+                    )
+                }
+
+                OutputFormat.JSON -> {
+                    renderComponentsJson(session)
+                }
+            }
+        echo(rendered)
+    }
+}
+
+internal class ReplCommand(
+    root: CartoucheCli,
+    executor: InspectionExecutor,
+) : CartoucheCommand(
+        name = "repl",
+        root = root,
+        executor = executor,
+        commandHelp = "Reads and executes Cartouche commands line by line.",
+    ) {
+    override fun executeCommand() {
+        rejectInspectionSessionOptions()
+        if (root.insideRepl) {
+            usageError("The repl command cannot be invoked inside a repl.")
+        }
+        if (globalOptions.hasExplicitOptions() || root.globalOptions.hasExplicitOptions()) {
+            usageError("The repl command does not accept invocation-level options.")
+        }
+        when (val outcome = ReplSession(root.replInput, ::executeReplLine).run()) {
+            is ReplOutcome.Fatal -> {
+                fail(CliFailureException(ExitCode.USAGE, outcome.message))
+            }
+
+            is ReplOutcome.Completed -> {
+                if (outcome.exitCode != ExitCode.SUCCESS.code) {
+                    throw ProgramResult(outcome.exitCode)
+                }
+            }
+        }
+    }
+
+    private fun executeReplLine(line: String): Int {
+        val tokens =
+            try {
+                CommandLineParser.tokenize(line)
+            } catch (failure: CliktError) {
+                echo(failure.message ?: "The repl line could not be parsed.", true)
+                return ExitCode.USAGE.code
+            }
+        val preParsed = PreParsedPackageOptions()
+        val remaining = preprocessArguments(tokens, preParsed)
+        val lineCommand = root.createLineCommand(preParsed)
+        lineCommand.configureContext {
+            echoMessage = { _, message, err, trailingNewline ->
+                if (message != null) {
+                    this@ReplCommand.echo(message, err, trailingNewline)
+                }
+            }
+        }
+        return executeCliCommand(lineCommand, remaining)
     }
 }
 
@@ -516,6 +713,9 @@ internal class RequestCommand(
 
     override fun executeCommand() {
         rejectInspectionSessionOptions()
+        if (path == "-" && root.insideRepl) {
+            usageError("The request command cannot read standard input inside a repl.")
+        }
         val globals = resolveGlobals()
         if (globalOptions.explicitBackend() != null || root.globalOptions.explicitBackend() != null) {
             usageError("The request document selects its backend per plan; do not pass --backend.")

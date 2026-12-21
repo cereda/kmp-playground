@@ -78,7 +78,7 @@ check_cli() {
     fi
 
     help_output=$(run_cli "$mode" --help)
-    for command in inspect meaning value origin source definitions environment pgf metadata request capabilities cache version edit completion; do
+    for command in inspect meaning value origin source definitions components environment pgf metadata request capabilities cache version repl edit completion; do
         case "$help_output" in
             *"$command"*) ;;
             *)
@@ -207,6 +207,33 @@ check_cli() {
     set -e
     if [ "$status" -ne 2 ]; then
         echo "Expected $mode malformed JSON to exit 2, got $status." >&2
+        exit 1
+    fi
+
+    components_output=$(run_cli "$mode" components --target latex --package amsmath)
+    case "$components_output" in
+        *"package: amsmath"*) ;;
+        *)
+            echo "The $mode components output is missing the selected package." >&2
+            exit 1
+            ;;
+    esac
+
+    repl_output=$(printf 'components --target plain\r\nexit\r\n' | run_cli "$mode" repl)
+    case "$repl_output" in
+        *"target: plain"*) ;;
+        *)
+            echo "The $mode repl output is missing the components result." >&2
+            exit 1
+            ;;
+    esac
+
+    set +e
+    printf '\303(' | run_cli "$mode" repl >/dev/null 2>&1
+    status=$?
+    set -e
+    if [ "$status" -ne 2 ]; then
+        echo "Expected $mode malformed UTF-8 repl input to exit 2, got $status." >&2
         exit 1
     fi
 

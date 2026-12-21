@@ -82,6 +82,42 @@ class EngineControlSequenceQueriesTest {
         }
     }
 
+    @Test
+    fun `missing assets fail every fact of an inspection`() {
+        val fileSystem = FakeEngineFileSystem()
+        val runner = FakeEngineRunner(fileSystem)
+        fileSystem.executables.remove("kpsewhich")
+        val backend =
+            TeXEngineBackend(
+                runner = runner,
+                configuration =
+                    TeXEngineConfiguration(
+                        executables = TeXEngineExecutables(),
+                        kpseWhich = "kpsewhich",
+                        workingDirectory = null,
+                        timeout = null,
+                    ),
+                fileSystem = fileSystem,
+            )
+
+        val result =
+            backend.execute(
+                InspectionSession(target = TeXTarget.LaTeX()),
+                Query.Inspect(ControlSequence("section")),
+            )
+
+        val inspection = assertIs<QueryResult.Inspect>(result)
+        listOf(
+            inspection.meaning,
+            inspection.value,
+            inspection.origin,
+            inspection.source,
+        ).forEach { fact ->
+            val failure = assertIs<FactResult.Failure>(fact)
+            assertEquals(InspectionFailureKind.MISSING_ASSET, failure.diagnostic.kind)
+        }
+    }
+
     private fun controlSequenceQueries(): EngineControlSequenceQueries {
         val fileSystem = FakeEngineFileSystem()
         val runner = FakeEngineRunner(fileSystem)

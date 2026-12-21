@@ -25,6 +25,9 @@ internal expect fun platformRequestFileSystem(): RequestFileSystem
 /** Returns the host editor launcher. */
 internal expect fun platformEditorLauncher(): EditorLauncher
 
+/** Returns the host line input for the REPL. */
+internal expect fun platformReplInput(): ReplInput
+
 /** Creates the default Mordant presentation for the host platform. */
 internal expect fun platformCliPresentation(environment: CliEnvironment): CliPresentation
 

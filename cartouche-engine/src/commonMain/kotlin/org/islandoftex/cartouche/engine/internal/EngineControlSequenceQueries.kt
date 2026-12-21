@@ -51,34 +51,17 @@ internal class EngineControlSequenceQueries(
 
             is EngineQueryPreparation.Ready -> {
                 val outcome =
-                    runner.inspect(
-                        target =
-                            EngineInspectionTarget(
-                                session = session,
-                                query = query,
-                                resolution = preparation.resolution,
-                            ),
-                        features = EngineInspectionFeatures(options = options),
-                    ) { parsed, execution ->
-                        val failure =
-                            runner.failureFromParsed(
-                                query,
-                                parsed,
-                                preparation.resolution,
-                                execution.document,
-                            )
-                        if (failure != null) {
-                            EngineInspectionOutcome.Failure(failure)
-                        } else {
-                            val meaning = parsed.meaning
-                            if (meaning == null) {
-                                EngineInspectionOutcome.Failure(runner.malformedFailure(query))
-                            } else {
-                                EngineInspectionOutcome.Success(QueryResult.Meaning(query, meaning))
-                            }
-                        }
-                    }
-                outcome.queryResult()
+                    meaningOutcome(
+                        session = session,
+                        query = query,
+                        resolution = preparation.resolution,
+                        failureQuery = query,
+                        options = options,
+                    )
+                when (outcome) {
+                    is EngineInspectionOutcome.Failure -> outcome.failure
+                    is EngineInspectionOutcome.Success -> QueryResult.Meaning(query, outcome.value)
+                }
             }
         }
 
@@ -93,41 +76,20 @@ internal class EngineControlSequenceQueries(
             }
 
             is EngineQueryPreparation.Ready -> {
-                val meaningQuery = Query.Meaning(query.controlSequence)
-                val meaningOutcome =
-                    runner.inspect(
-                        target =
-                            EngineInspectionTarget(
-                                session = session,
-                                query = meaningQuery,
-                                resolution = preparation.resolution,
-                            ),
-                    ) { parsed, execution ->
-                        val failure =
-                            runner.failureFromParsed(
-                                query,
-                                parsed,
-                                preparation.resolution,
-                                execution.document,
-                            )
-                        if (failure != null) {
-                            EngineInspectionOutcome.Failure(failure)
-                        } else {
-                            val meaning = parsed.meaning
-                            if (meaning == null) {
-                                EngineInspectionOutcome.Failure(runner.malformedFailure(query))
-                            } else {
-                                EngineInspectionOutcome.Success(meaning)
-                            }
-                        }
-                    }
-                when (meaningOutcome) {
+                val outcome =
+                    meaningOutcome(
+                        session = session,
+                        query = Query.Meaning(query.controlSequence),
+                        resolution = preparation.resolution,
+                        failureQuery = query,
+                    )
+                when (outcome) {
                     is EngineInspectionOutcome.Failure -> {
-                        meaningOutcome.failure
+                        outcome.failure
                     }
 
                     is EngineInspectionOutcome.Success -> {
-                        valueFromMeaning(session, query, preparation.resolution, meaningOutcome.value)
+                        valueFromMeaning(session, query, preparation.resolution, outcome.value)
                     }
                 }
             }
@@ -138,44 +100,91 @@ internal class EngineControlSequenceQueries(
         session: InspectionSession,
         query: Query.Origin,
         options: EngineDocumentOptions = EngineDocumentOptions(),
-    ): QueryResult =
-        when (val preparation = prepare(session, query)) {
-            is EngineQueryPreparation.Failed -> {
-                preparation.failure
-            }
-
-            is EngineQueryPreparation.Ready -> {
-                val outcome =
-                    runner.inspect(
-                        target =
-                            EngineInspectionTarget(
-                                session = session,
-                                query = query,
-                                resolution = preparation.resolution,
-                            ),
-                        features = EngineInspectionFeatures(options = options),
-                    ) { parsed, execution ->
-                        interpretOrigin(
-                            session = session,
-                            query = query,
-                            resolution = preparation.resolution,
-                            parsed = parsed,
-                            execution = execution,
-                        )
-                    }
-                outcome.queryResult()
-            }
-        }
+    ): QueryResult = originAndSource(session, query.controlSequence, options, query).origin
 
     /** Executes one source query. */
     fun source(
         session: InspectionSession,
         query: Query.Source,
         options: EngineDocumentOptions = EngineDocumentOptions(),
+    ): QueryResult = originAndSource(session, query.controlSequence, options, query).source
+
+    private fun meaningOutcome(
+        session: InspectionSession,
+        query: Query.Meaning,
+        resolution: EngineAssetResolution,
+        failureQuery: Query<*>,
+        options: EngineDocumentOptions = EngineDocumentOptions(),
+    ): EngineInspectionOutcome<String> =
+        runner.inspect(
+            target =
+                EngineInspectionTarget(
+                    session = session,
+                    query = query,
+                    resolution = resolution,
+                ),
+            features = EngineInspectionFeatures(options = options),
+        ) { parsed, execution ->
+            val failure =
+                runner.failureFromParsed(
+                    failureQuery,
+                    parsed,
+                    resolution,
+                    execution.document,
+                )
+            if (failure != null) {
+                EngineInspectionOutcome.Failure(failure)
+            } else {
+                val meaning = parsed.meaning
+                if (meaning == null) {
+                    EngineInspectionOutcome.Failure(runner.malformedFailure(failureQuery))
+                } else {
+                    EngineInspectionOutcome.Success(meaning)
+                }
+            }
+        }
+
+    private fun valueWithMeaning(
+        session: InspectionSession,
+        query: Query.Value,
+        meaningResult: QueryResult,
     ): QueryResult =
         when (val preparation = prepare(session, query)) {
             is EngineQueryPreparation.Failed -> {
                 preparation.failure
+            }
+
+            is EngineQueryPreparation.Ready -> {
+                when (meaningResult) {
+                    is QueryResult.Meaning -> {
+                        valueFromMeaning(session, query, preparation.resolution, meaningResult.text)
+                    }
+
+                    is QueryResult.Failure -> {
+                        QueryResult.Failure(query, meaningResult.diagnostic)
+                    }
+
+                    else -> {
+                        runner.malformedFailure(query)
+                    }
+                }
+            }
+        }
+
+    private fun originAndSource(
+        session: InspectionSession,
+        controlSequence: ControlSequence,
+        options: EngineDocumentOptions = EngineDocumentOptions(),
+        targetQuery: Query<*> = Query.Origin(controlSequence),
+    ): OriginAndSource {
+        val originQuery = Query.Origin(controlSequence)
+        val sourceQuery = Query.Source(controlSequence)
+        return when (val preparation = prepare(session, targetQuery)) {
+            is EngineQueryPreparation.Failed -> {
+                OriginAndSource(
+                    origin = preparation.failure.withQuery(originQuery),
+                    source = preparation.failure.withQuery(sourceQuery),
+                )
             }
 
             is EngineQueryPreparation.Ready -> {
@@ -184,131 +193,79 @@ internal class EngineControlSequenceQueries(
                         target =
                             EngineInspectionTarget(
                                 session = session,
-                                query = query,
+                                query = targetQuery,
                                 resolution = preparation.resolution,
                             ),
                         features = EngineInspectionFeatures(options = options),
                     ) { parsed, execution ->
-                        interpretSource(
+                        interpretOriginAndSource(
                             session = session,
-                            query = query,
+                            originQuery = originQuery,
+                            sourceQuery = sourceQuery,
                             resolution = preparation.resolution,
                             parsed = parsed,
                             execution = execution,
                         )
                     }
-                outcome.queryResult()
-            }
-        }
+                when (outcome) {
+                    is EngineInspectionOutcome.Failure -> {
+                        OriginAndSource(
+                            origin = outcome.failure.withQuery(originQuery),
+                            source = outcome.failure.withQuery(sourceQuery),
+                        )
+                    }
 
-    private fun interpretOrigin(
-        session: InspectionSession,
-        query: Query.Origin,
-        resolution: EngineAssetResolution,
-        parsed: EngineParsedOutput,
-        execution: EngineExecution,
-    ): EngineInspectionOutcome<QueryResult.Origin> {
-        val failure =
-            runner.failureFromParsed(query, parsed, resolution, execution.document)
-        val meaning = parsed.meaning
-        return when {
-            failure != null -> {
-                EngineInspectionOutcome.Failure(failure)
-            }
-
-            meaning == null -> {
-                EngineInspectionOutcome.Failure(runner.malformedFailure(query))
-            }
-
-            meaning == UNDEFINED_MEANING -> {
-                EngineInspectionOutcome.Failure(undefinedFailure(query))
-            }
-
-            else -> {
-                originOutcome(session, query, resolution, parsed, execution)
+                    is EngineInspectionOutcome.Success -> {
+                        outcome.value
+                    }
+                }
             }
         }
     }
 
-    private fun originOutcome(
+    @Suppress("LongParameterList")
+    private fun interpretOriginAndSource(
         session: InspectionSession,
-        query: Query.Origin,
+        originQuery: Query.Origin,
+        sourceQuery: Query.Source,
         resolution: EngineAssetResolution,
         parsed: EngineParsedOutput,
         execution: EngineExecution,
-    ): EngineInspectionOutcome<QueryResult.Origin> {
+    ): EngineInspectionOutcome<OriginAndSource> {
+        val failure = sourceFailure(originQuery, parsed, resolution, execution)
+        if (failure != null) {
+            return EngineInspectionOutcome.Success(
+                OriginAndSource(
+                    origin = failure,
+                    source = failure.withQuery(sourceQuery),
+                ),
+            )
+        }
         val locator = sourceLocator(resolution)
-        val locatedPath =
-            locateDefinition(session, query, resolution, locator, execution)?.path
+        val location = locateDefinition(session, originQuery, resolution, locator, execution)
         val originPath =
-            locatedPath ?: parsed.originFile?.let { originFile ->
+            location?.path ?: parsed.originFile?.let { originFile ->
                 locator.resolveOriginFile(originFile, execution.recorderPath)
             }
-        return if (originPath == null) {
-            EngineInspectionOutcome.Failure(definitionNotFound(query))
-        } else {
-            EngineInspectionOutcome.Success(
+        val origin =
+            if (originPath == null) {
+                definitionNotFound(originQuery)
+            } else {
                 QueryResult.Origin(
-                    query = query,
+                    query = originQuery,
                     origin =
                         DefinitionOrigin(
                             fileName = originPath.fileName(),
                             path = originPath,
                         ),
-                ),
-            )
-        }
-    }
-
-    private fun interpretSource(
-        session: InspectionSession,
-        query: Query.Source,
-        resolution: EngineAssetResolution,
-        parsed: EngineParsedOutput,
-        execution: EngineExecution,
-    ): EngineInspectionOutcome<QueryResult.Source> {
-        val failure =
-            runner.failureFromParsed(query, parsed, resolution, execution.document)
-        val meaning = parsed.meaning
-        return when {
-            failure != null -> {
-                EngineInspectionOutcome.Failure(failure)
+                )
             }
-
-            meaning == null -> {
-                EngineInspectionOutcome.Failure(runner.malformedFailure(query))
-            }
-
-            meaning == UNDEFINED_MEANING -> {
-                EngineInspectionOutcome.Failure(undefinedFailure(query))
-            }
-
-            else -> {
-                sourceOutcome(session, query, resolution, execution)
-            }
-        }
-    }
-
-    private fun sourceOutcome(
-        session: InspectionSession,
-        query: Query.Source,
-        resolution: EngineAssetResolution,
-        execution: EngineExecution,
-    ): EngineInspectionOutcome<QueryResult.Source> {
-        val location =
-            locateDefinition(
-                session,
-                query,
-                resolution,
-                sourceLocator(resolution),
-                execution,
-            )
-        return if (location == null) {
-            EngineInspectionOutcome.Failure(definitionNotFound(query))
-        } else {
-            EngineInspectionOutcome.Success(
+        val source =
+            if (location == null) {
+                definitionNotFound(sourceQuery)
+            } else {
                 QueryResult.Source(
-                    query = query,
+                    query = sourceQuery,
                     excerpt =
                         SourceExcerpt(
                             text = location.excerpt,
@@ -318,8 +275,25 @@ internal class EngineControlSequenceQueries(
                                     line = location.line,
                                 ),
                         ),
-                ),
-            )
+                )
+            }
+        return EngineInspectionOutcome.Success(OriginAndSource(origin = origin, source = source))
+    }
+
+    private fun sourceFailure(
+        query: Query<*>,
+        parsed: EngineParsedOutput,
+        resolution: EngineAssetResolution,
+        execution: EngineExecution,
+    ): QueryResult.Failure? {
+        val failure = runner.failureFromParsed(query, parsed, resolution, execution.document)
+        if (failure != null) {
+            return failure
+        }
+        return when (parsed.meaning) {
+            null -> runner.malformedFailure(query)
+            UNDEFINED_MEANING -> undefinedFailure(query)
+            else -> null
         }
     }
 
@@ -352,12 +326,20 @@ internal class EngineControlSequenceQueries(
         query: Query.Inspect,
     ): QueryResult.Inspect {
         val controlSequence = query.controlSequence
+        val meaningResult = meaning(session, Query.Meaning(controlSequence))
+        val valueResult =
+            valueWithMeaning(
+                session = session,
+                query = Query.Value(controlSequence),
+                meaningResult = meaningResult,
+            )
+        val results = originAndSource(session, controlSequence)
         return QueryResult.Inspect(
             query = query,
-            meaning = meaningFact(meaning(session, Query.Meaning(controlSequence))),
-            value = valueFact(value(session, Query.Value(controlSequence))),
-            origin = originFact(origin(session, Query.Origin(controlSequence))),
-            source = sourceFact(source(session, Query.Source(controlSequence))),
+            meaning = meaningFact(meaningResult),
+            value = valueFact(valueResult),
+            origin = originFact(results.origin),
+            source = sourceFact(results.source),
         )
     }
 
@@ -668,6 +650,11 @@ internal class EngineControlSequenceQueries(
     }
 }
 
+private data class OriginAndSource(
+    val origin: QueryResult,
+    val source: QueryResult,
+)
+
 private sealed interface EngineQueryPreparation {
     data class Ready(
         val resolution: EngineAssetResolution,
@@ -677,5 +664,7 @@ private sealed interface EngineQueryPreparation {
         val failure: QueryResult.Failure,
     ) : EngineQueryPreparation
 }
+
+private fun QueryResult.Failure.withQuery(query: Query<*>): QueryResult.Failure = QueryResult.Failure(query, diagnostic)
 
 private fun String.fileName(): String = substringAfterLast('/').substringAfterLast('\\')

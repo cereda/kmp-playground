@@ -14,6 +14,13 @@ Cartouche provides a unified query API:
 InspectionSession -> Query -> QueryResult
 ```
 
+```mermaid
+flowchart LR
+    Session[InspectionSession] --> Query[Query]
+    Query --> Backend[InspectionBackend]
+    Backend --> Result[QueryResult]
+```
+
 The API has target-scoped immutable fluent scopes (`PlainTeXInspectionScope`,
 `LaTeXInspectionScope`, and `ContextInspectionScope`) and one unified
 `CartoucheDslScope` with target-scoped blocks. Plain TeX, LaTeX, and ConTeXt
@@ -61,14 +68,30 @@ Cartouche is organized as a small family of Kotlin Multiplatform modules:
 | `cartouche-cache` | Optional backend-neutral inspection and probe cache ports, memory/file/TreasureMap storage, and backend decorator |
 | `cartouche-texdef` | The transitional `texdef` backend and its process runner |
 | `cartouche-engine` | The first-party pdfTeX, LuaTeX, XeTeX, and ConTeXt backend |
-| `cartouche-cli` | The modern Kotlin Multiplatform `cartouche` command-line interface, distributed as standalone JVM and native ZIPs |
+| `cartouche-cli` | The Kotlin Multiplatform `cartouche` command-line interface |
+| `cartouche-benchmarks` | Opt-in JMH microbenchmarks (not published) |
 
 Most applications depend only on `cartouche`. It exposes `cartouche-engine`
 transitively while retaining `texdef` as the default backend. The optional
 `cartouche-cache` module is published separately and can wrap any backend.
-The `cartouche-cli` module is not published to Maven; it ships as JVM and
-native distribution archives. The non-published `cartouche-benchmarks` module
-carries the opt-in JMH microbenchmarks.
+The `cartouche-cli` module is not published to Maven.
+
+```mermaid
+flowchart TD
+    facade[cartouche] --> api[cartouche-api]
+    facade --> engine[cartouche-engine]
+    facade --> texdef[cartouche-texdef]
+    engine --> api
+    texdef --> api
+    cache[cartouche-cache] --> api
+    cache --> engine
+    cli[cartouche-cli] --> api
+    cli --> facade
+    cli --> cache
+```
+
+The library targets the JVM, Linux x64, Linux ARM64, macOS ARM64, and Windows
+x64.
 
 ## API at a glance
 
@@ -80,24 +103,6 @@ carries the opt-in JMH microbenchmarks.
 | Backend SPI | `InspectionBackend`, `BackendCapabilities`, `BackendFeature`, `ProcessRunner`, `ProcessCommand`, `ProcessResult`, `RheaProcessRunner`, `TexdefBackend`, `TeXEngineBackend`, `TeXEngineConfiguration`, `TeXEngineExecutables` |
 | Caching | `InspectionCacheKey`, `InspectionCache`, `CachedInspectionBackend`, `InMemoryInspectionCache`, `FileInspectionCache`, `TreasureMapInspectionCache`, `EngineProbeCache`, `TreasureMapProbeCache` |
 | Observability | `InspectionEventSink`, `InspectionEvent` (`Process`, `Asset`, `Protocol`, `Cleanup`) |
-
-## Upgrading from `0.2.0`
-
-The `0.3.0` fluent API is target-scoped at compile time:
-
-- `Cartouche.forPlainTeX()` returns `PlainTeXInspectionScope`;
-  `Cartouche.forLaTeX()` returns `LaTeXInspectionScope`.
-- `InspectionScope<T>` is generic over the selected target.
-- `Query<in T>`, `InspectionContext<in T>`, and `TeXDependency<in T>` carry
-  target requirements. Common queries use `TeXTarget`; origin/source queries
-  use `TeXTarget.SourceCapable`; LaTeX-only queries use `TeXTarget.LaTeX`.
-- Valid fluent chains with inferred types stay almost identical. Explicit
-  annotations change from `InspectionScope` to `PlainTeXInspectionScope` /
-  `LaTeXInspectionScope`, or to `InspectionScope<TeXTarget.LaTeX>`.
-- Previously invalid calls such as `forPlainTeX().withClass(...)` are now
-  compile errors. (Plain TeX itself became source-capable for `Origin` and
-  `Source` in `0.11.0` through the first-party engine backend.)
-- The DSL receiver names `PlainTeXScope` and `LaTeXScope` are unchanged.
 
 ## Quick start
 
@@ -196,97 +201,6 @@ Missing required assets are reported as `InspectionFailureKind.MISSING_ASSET`.
 A command that cannot be launched raises `ProcessUnavailableException`, a
 subtype of `ProcessException`; other process-boundary failures remain a plain
 `ProcessException`.
-
-## Command-line interface
-
-The `cartouche-cli` module provides the `cartouche` executable over the same
-public API. It uses Cartouche's own semantic vocabulary and is script-first:
-every inspection command supports stable plain-text and versioned JSON output.
-
-Build the JVM distribution ZIP:
-
-```shell
-./gradlew :cartouche-cli:jvmDistZip
-```
-
-The JVM archive is written to
-`cartouche-cli/build/distributions/cartouche-<version>-jvm.zip` and extracts
-to `cartouche-<version>-jvm/`, containing the `bin/cartouche` launcher and the
-self-contained runnable `cartouche-with-deps-<version>.jar`. It requires Java
-11 or newer. The JVM archive is published to the project's GitLab Generic
-Package registry as package `cartouche-cli`, version `<version>`, file
-`cartouche-<version>-jvm.zip`; the CLI JARs are not published to Maven.
-
-Build native CLI distributions with the target-specific tasks:
-
-```shell
-./gradlew :cartouche-cli:linuxX64DistZip
-./gradlew :cartouche-cli:linuxArm64DistZip
-./gradlew :cartouche-cli:macosArm64DistZip
-./gradlew :cartouche-cli:mingwX64DistZip
-```
-
-Native archives are written to
-`cartouche-cli/build/distributions/cartouche-<version>-<platform>.zip` and
-extract to `cartouche-<version>-<platform>/bin/cartouche` (`cartouche.exe` on
-Windows), where `<platform>` is `linux-x64`, `linux-arm64`, `macos-arm64`, or
-`windows-x64`. CI builds and verifies the Linux x64, Linux ARM64, and Windows
-x64 native archives and smoke-tests the extracted Linux x64 executable without
-TeX; macOS ARM64 packages build on a macOS host. Native archives remain
-outside Maven publication and are not published to the Generic Package
-registry.
-
-Example commands:
-
-```shell
-cartouche meaning section --target latex
-cartouche --output json inspect section
-cartouche definitions --target latex --package amsmath --detail full
-cartouche --backend engine meaning --target context --engine luametatex \
-  --module mymodule --environment-file myenv.tex section
-cartouche --jobs 4 meaning section chapter part
-cartouche cache status
-cartouche request plan.json
-cartouche capabilities --output json
-cartouche completion bash
-```
-
-The default backend is `texdef` and the default target/engine remains
-`plain`/`pdf`; pass `--backend engine` for the first-party TeX-engine backend.
-`--jobs N` bounds concurrent inspections (default `1`, with blocking process
-waits on the IO dispatcher); reports and diagnostics stay in request order.
-The persistent cache is enabled by default through a TreasureMap store rooted
-at `Homeport.app("cartouche", namespace = "IoT").cache("v1")`; there is no
-`--cache-directory` option and no time-based expiry. Entries are invalidated by
-file stamps plus backend and schema markers, lookups are read-only, writes use
-the single-writer claim with graceful uncached fallback, and corrupt caches
-self-heal on write. Within one invocation, the CLI reuses one backend instance,
-memoizes executable/asset probes and Kpathsea lookups, and reuses exact
-duplicate query results with in-flight deduplication while keeping distinct
-sessions and queries isolated. For the engine backend, a separate
-`TreasureMapProbeCache` collection under the same root persists positive
-consolidated executable resolution-and-version probes, `kpsewhich` lookups,
-complete ConTeXt source-lookup batches, and parsed source-definition indexes
-with file stamps and relevant environment snapshots; negative facts are never
-stored, cached paths are revalidated before reuse, and cache failures degrade
-to uncached execution. `cache status`,
-`cache clear`, and `cache prune` inspect and maintain both collections under
-the shared root; their progress follows the same stderr-only presentation
-policies. `--color`, `--progress`, `--animation`, and
-`--unicode` accept `auto`, `always`, or `never`; progress and animation write
-only to `stderr`, and `auto` degrades cleanly in pipes and non-interactive
-output. Interactive terminal text uses rounded key/value and source panels,
-ruled definition tables, status glyphs, clickable paths, a braille spinner with
-ASCII fallback, and Unicode arrows where the terminal encoding supports them;
-non-interactive text and JSON retain their stable forms. `completion
-bash|zsh|fish` prints a shell completion script generated from the CLI
-declarations.
-ConTeXt requires `--backend engine --target context --engine luametatex` and
-accepts `--module NAME`, `--environment-file FILE`, `--product FILE`, and
-`--component FILE`. `origin`, `source`, `edit`, and component metadata work
-for LaTeX and ConTeXt, with metadata kinds matched to the target; PGF
-commands remain LaTeX-only. Request documents, exit codes, output schemas, and
-every command and flag are specified in [`docs/cli.md`](docs/cli.md).
 
 ## The unified query model
 
@@ -776,7 +690,7 @@ LaTeX-only configuration and query helpers:
 | `texOption(option)` | yes | yes | yes |
 | `temporaryDirectory(directory)` | yes | yes | yes |
 | `inspect`, `meaning`, `value` | yes | yes | yes |
-| `origin`, `source` | — | yes | yes |
+| `origin`, `source` | yes | yes | yes |
 | `environmentEndpoints(name)` | yes | yes | yes |
 | `pgfKey(path, mode)` | — | yes | — |
 | `definitions(...)` | yes | yes | yes |
@@ -1006,37 +920,6 @@ corrupt, or I/O failure. Persisted source-definition indexes are capped at
 scanning. There is no time-based expiry, and negative probe outcomes are never
 persisted.
 
-### Benchmarks
-
-In-process cache microbenchmarks live in the non-published
-`cartouche-benchmarks` module and use JMH:
-
-```shell
-./gradlew :cartouche-benchmarks:jmh
-```
-
-End-to-end CLI benchmarks use the reproducible `hyperfine` script:
-
-```shell
-scripts/benchmarks/cli.sh /path/to/cartouche build/benchmarks/cli.json
-```
-
-The script covers CLI startup, engine-backend cold and warm caches, bounded
-parallel queries, `value`, `inspect`, and LaTeX origin/source lookups.
-`CARTOUCHE_BENCH_WARMUP` and `CARTOUCHE_BENCH_RUNS` override hyperfine's
-defaults. The full inspection benchmark comparisons require an installed TeX
-system; startup measurements do not.
-
-The opt-in engine profiler runs the first-party backend against temporary
-TreasureMap caches and reports phase timings, external process counts, and
-probe-cache loads, hits, and stores:
-
-```shell
-./gradlew :cartouche-benchmarks:engineProfile
-```
-
-Benchmarks are opt-in and are not part of the ordinary CI gates.
-
 The default `RheaProcessRunner` delegates process execution to
 [Rhea](https://gitlab.com/islandoftex/libraries/rhea). It preserves standard
 output, standard error, and the exit code, and closes child standard input by
@@ -1157,84 +1040,81 @@ Unsupported is not silently replaced by a guessed answer. See the normative
 [`texdef` parity ledger](docs/texdef-parity.md) for the capability-by-
 capability contract and its clean-room boundary.
 
+## Command-line interface
+
+The `cartouche-cli` module provides the `cartouche` executable over the same
+public API. It uses Cartouche's own semantic vocabulary and is script-first:
+every inspection command supports stable plain-text and versioned JSON output.
+
+Example commands:
+
+```shell
+cartouche meaning section --target latex
+cartouche --output json inspect section
+cartouche definitions --target latex --package amsmath --detail full
+cartouche definitions --target latex --search section --search-mode literal
+cartouche components --target latex --class article --package amsmath
+cartouche --backend engine meaning --target context --engine luametatex \
+  --module mymodule --environment-file myenv.tex section
+cartouche --jobs 4 meaning section chapter part
+cartouche cache status
+cartouche request plan.json
+cartouche capabilities --output json
+cartouche repl
+cartouche completion bash
+```
+
+The default backend is `texdef` and the default target/engine remains
+`plain`/`pdf`; pass `--backend engine` for the first-party TeX-engine backend.
+`--jobs N` bounds concurrent inspections (default `1`, with blocking process
+waits on the IO dispatcher); reports and diagnostics stay in request order.
+The persistent cache is enabled by default through a TreasureMap store rooted
+at `Homeport.app("cartouche", namespace = "IoT").cache("v1")`; there is no
+`--cache-directory` option and no time-based expiry. Entries are invalidated by
+file stamps plus backend and schema markers, lookups are read-only, writes use
+the single-writer claim with graceful uncached fallback, and corrupt caches
+self-heal on write. Within one invocation, the CLI reuses one backend instance,
+memoizes executable/asset probes and Kpathsea lookups, and reuses exact
+duplicate query results with in-flight deduplication while keeping distinct
+sessions and queries isolated. For the engine backend, the CLI prepares a cold
+probe cache and drains queued probe writes on background workers while engine
+and Kpathsea processes run, joining them before returning without changing
+commands, output, or exit codes. A separate
+`TreasureMapProbeCache` collection under the same root persists positive
+consolidated executable resolution-and-version probes, `kpsewhich` lookups,
+complete ConTeXt source-lookup batches, and parsed source-definition indexes
+with file stamps and relevant environment snapshots; negative facts are never
+stored, cached paths are revalidated before reuse, and cache failures degrade
+to uncached execution. `cache status`,
+`cache clear`, and `cache prune` inspect and maintain both collections under
+the shared root; their progress follows the same stderr-only presentation
+policies. `--color`, `--progress`, `--animation`, and
+`--unicode` accept `auto`, `always`, or `never`; progress and animation write
+only to `stderr`, and `auto` degrades cleanly in pipes and non-interactive
+output. Interactive terminal text uses rounded key/value and source panels,
+ruled definition tables, status glyphs, clickable paths, a braille spinner with
+ASCII fallback, and Unicode arrows where the terminal encoding supports them;
+non-interactive text and JSON retain their stable forms. `completion
+bash|zsh|fish` prints a shell completion script generated from the CLI
+declarations.
+`definitions` supports literal case-insensitive and explicit regular-expression
+name search. `components` reports declared, validated component selections
+without backend execution or path resolution. `repl` reads commands line by
+line from standard input and executes each through the existing command
+semantics. ConTeXt requires
+`--backend engine --target context --engine luametatex` and
+accepts `--module NAME`, `--environment-file FILE`, `--product FILE`, and
+`--component FILE`. `origin`, `source`, `edit`, and component metadata work
+for LaTeX and ConTeXt, with metadata kinds matched to the target; PGF
+commands remain LaTeX-only. Request documents, exit codes, output schemas, and
+every command and flag are specified in [`docs/cli.md`](docs/cli.md).
+
 ## Compile-tested examples
 
 The [`cartouche-examples`](cartouche-examples) project contains compiled
 versions of the target-scoped fluent, DSL, first-party engine, direct-session,
-contexts, batch-report, process-runner, ConTeXt, and backend-SPI examples. It is
-not published; the normal `assemble` lifecycle compiles it on every supported
-build.
-
-## Testing and coverage
-
-The required automated tests use an injected `ProcessRunner` or
-`InspectionBackend`; they never require TeX Live or invoke `texdef` or a TeX
-engine. Ordinary, CI, coverage, and publication test paths are TeX-system-
-free.
-
-The engine suite also uses a resource-backed corpus covering meanings, values,
-LaTeX and ConTeXt source discovery and origins, protocol failures,
-dependencies, contexts, and the supported targets and engines. Cache tests are
-TeX-free and cover memory/file storage, codecs, checksums, eviction, TTL,
-corruption, invalidation, concurrent access, cache-failure degradation, positive
-probe caching, revalidation, environment snapshots, and shared-root collection
-isolation. The
-CLI suite is mock-based and covers Unicode and glyph policies, encoding
-detection, Windows UTF-8 stream decisions, delayed spinner cleanup, rounded
-panels, ruled tables, status glyphs, clickable paths, interactive diagnostics,
-golden decorated/ASCII/pipe/JSON snapshots, strict UTF-8 request loading,
-POSIX file/stdin byte boundaries, editor status mapping, environment access,
-and generated native version wiring on the host native target. CI extracts and
-smoke-tests the built JVM distribution on Java 21 and Java 11 plus the built
-Linux x64 native executable without invoking TeX, and validates the other
-native archive layouts.
-
-An opt-in JVM task validates the first-party engine against an installed TeX
-installation, including a dedicated ConTeXt LMTX contract test when
-`luametatex` and a `context` executable resolving to the LMTX (`mkxl`) target
-are available:
-
-```shell
-CARTOUCHE_LIVE_TEX=true ./gradlew :cartouche-engine:texEngineContractTest
-```
-
-The live ConTeXt CLI checks use the same opt-in switch:
-
-```shell
-CARTOUCHE_LIVE_TEX=true ./gradlew :cartouche-cli:jvmTest --tests '*ContextCliLiveTest'
-```
-
-These tasks are outside `allTests`, `check`, CI, coverage, and publication
-paths. They skip unless `CARTOUCHE_LIVE_TEX` is exactly `true`. The normative
-capability comparison is the [`texdef` parity ledger](docs/texdef-parity.md).
-
-Kover enforces these minimums for the JVM suite:
-
-| Coverage unit | Minimum |
-|---|---:|
-| Line | 95% |
-| Branch | 90% |
-| Instruction | 95% |
-
-See [`docs/design.md`](docs/design.md) for the API contract, architecture,
-process boundary, and testing policy.
-
-## Platforms
-
-The library follows the Island of TeX's standard Kotlin Multiplatform target
-set:
-
-- JVM (Java 11 bytecode)
-- Linux x64
-- Linux ARM64
-- macOS ARM64
-- Windows x64
-
-The default façade's external process boundary is provided by Rhea. The
-first-party engine backend accepts any compatible runner through its public
-constructor. The modern CLI ships as a JVM distribution ZIP for Java 11 or
-newer and as native distribution ZIPs for Linux x64, Linux ARM64, macOS ARM64,
-and Windows x64.
+contexts, batch-report, process-runner, ConTeXt, and backend-SPI examples. It
+is not published.
 
 ## License
 

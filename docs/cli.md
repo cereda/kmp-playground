@@ -1,22 +1,22 @@
 # Cartouche command-line interface
 
-## Status and scope
+## Scope
 
-The `0.15.0` command line is Cartouche's semantic CLI over the unified
-`InspectionSession` / `Query` / `QueryResult` API, with bounded parallel
-inspections, a default TreasureMap-backed persistent cache for inspection
-answers and positive host probe facts rooted through Homeport, rich terminal
-presentation with Unicode glyph policies, rounded
-panels, ruled tables, interactive diagnostics, shell completion, engine/CLI
-performance foundations, plain-TeX origin and source lookup through the
-first-party engine backend, ConTeXt product, component, and metadata
-support, and native executable distributions. It uses Cartouche's own command,
-option, output, and diagnostic vocabulary rather than reproducing the `texdef`
-user interface.
+The `cartouche` command-line interface is Cartouche's semantic CLI over the
+unified `InspectionSession` / `Query` / `QueryResult` API. It provides bounded
+parallel inspections, a default TreasureMap-backed persistent cache for
+inspection answers and positive host probe facts rooted through Homeport, rich
+terminal presentation with Unicode glyph policies, rounded panels, ruled
+tables, interactive diagnostics, shell completion, engine and CLI performance
+features, plain-TeX origin and source lookup through the first-party engine
+backend, ConTeXt product, component, and metadata support, and JVM and native
+executables. It uses Cartouche's own command, option, output, and diagnostic
+vocabulary rather than reproducing the `texdef` user interface.
 
 The `cartouche-cli` module is Kotlin Multiplatform and produces an executable
 named `cartouche` for JVM, Linux x64, Linux ARM64, macOS ARM64, and Windows
-x64. The command, request, execution, rendering, and presentation contracts
+x64. The JVM distribution requires Java 11 or newer. The command, request,
+execution, rendering, and presentation contracts
 live in `commonMain`; JVM entry, request-file, editor, and Windows stream
 adaptation details live in `jvmMain`; shared native entry, environment, and
 version details live in `nativeMain`, with POSIX file/stdin/editor/encoding
@@ -42,6 +42,7 @@ cartouche
 ├── origin NAME...
 ├── source NAME...
 ├── definitions
+├── components
 ├── environment NAME
 ├── pgf
 │   └── resolve PATH
@@ -57,6 +58,7 @@ cartouche
 │   ├── clear
 │   └── prune
 ├── version
+├── repl
 ├── edit NAME...
 └── completion bash|zsh|fish
 ```
@@ -290,17 +292,19 @@ invoking a backend:
   The default `texdef` backend rejects ConTeXt targets with exit code `2` and
   does not run an external process.
 
-Plain `inspect` and `environment` results can contain supported meaning/value
-facts plus unsupported origin/source facts, as defined by the API. ConTeXt
-`inspect`, `origin`, `source`, and `environment` results obtain origin and
-source facts from selected modules, environment files, products, components,
-caller context code, and dynamically loaded LMTX source files. Preloaded base-format definitions are
-resolved through the running format's build log when an exact declaration can
-be located; primitives and generated commands without a locatable declaration
-return `NOT_FOUND`, while composite facts
-retain their other facts alongside those fact failures. ConTeXt environment
-endpoints address `\start<name>` and `\stop<name>`. Nested unsupported facts do
-not by themselves make a command fail; actual fact failures do.
+Plain `inspect` and `environment` results contain supported meaning/value
+facts. With the default `texdef` backend they report origin and source as
+unsupported facts; with `--backend engine` they include plain-TeX origin and
+source facts. ConTeXt `inspect`, `origin`, `source`, and `environment` results
+obtain origin and source facts from selected modules, environment files,
+products, components, caller context code, and dynamically loaded LMTX source
+files. Preloaded base-format definitions are resolved through the running
+format's build log when an exact declaration can be located; primitives and
+generated commands without a locatable declaration return `NOT_FOUND`, while
+composite facts retain their other facts alongside those fact failures.
+ConTeXt environment endpoints address `\start<name>` and `\stop<name>`. Nested
+unsupported facts do not by themselves make a command fail; actual fact
+failures do.
 
 A request that is invalid for the selected target is a usage error and exits
 with code `2` before backend execution.
@@ -339,7 +343,9 @@ cartouche definitions \
   --visibility user|complete \
   --detail names|meanings|full \
   --ignore-command NAME \
-  --ignore-pattern REGEX
+  --ignore-pattern REGEX \
+  --search PATTERN \
+  --search-mode literal|regex
 ```
 
 Defaults:
@@ -348,6 +354,7 @@ Defaults:
 --scope selected-components
 --visibility user
 --detail meanings
+--search-mode literal
 ```
 
 - `selected-components` covers definitions attributed to the selected class and
@@ -363,6 +370,84 @@ Defaults:
 - Files are ordered by normalized path; definitions are ordered by canonical
   control-sequence name.
 - Invalid regular expressions are usage errors.
+- `--search PATTERN` is optional, may be given at most once, and filters the
+  catalog after scope, visibility, detail, and ignore filters. Files with no
+  matching definitions are omitted.
+- `--search-mode literal|regex` selects the matching mode and may be given at
+  most once. `--search-mode` without `--search` is a usage error.
+- `literal` matches case-insensitively by substring against the canonical
+  control-sequence name without the leading backslash. `regex` matches using
+  Kotlin regular-expression syntax, case-sensitive unless the pattern sets
+  flags, and is a substring match unless anchored. An invalid regex is a usage
+  error.
+- No matching definitions produce a successful empty catalog and exit code `0`.
+  Text and JSON catalog shapes are unchanged.
+- Search is a CLI-only filter over `Query.DefinitionCatalog` results; request
+  documents and the public query API are unchanged.
+
+### `components`
+
+```text
+cartouche components \
+  --target plain|latex|context \
+  --engine pdf|lua|xe|luametatex \
+  --development \
+  --class NAME \
+  --class-option OPTION \
+  --package NAME \
+  --package-option OPTION \
+  --input FILE \
+  --module NAME \
+  --environment-file FILE \
+  --product FILE \
+  --component FILE
+```
+
+Reports only the declared target and component selections after the same
+target-dependent validation used for inspection sessions. It performs no
+backend availability check, no TeX execution, and no path resolution or
+Kpathfinder lookup. `--context`, `--tex-option`, and `--temporary-directory`
+are usage errors for this command because they are not component selections.
+Global render flags apply; `--backend` and `--jobs` have no effect because
+nothing is executed.
+
+Ordering is target fields, then the document class, then dependencies in
+caller declaration order. Class options and package options preserve order and
+remain attached to their class or package. Validation and usage failures exit
+`2`; successful reporting exits `0`.
+
+Non-interactive text output uses stable `key: value` lines; interactive text
+renders the same rows in a rounded `Components` panel:
+
+```text
+target: latex
+engine: pdf
+development: false
+class: article
+class-option: 11pt
+package: amsmath
+package-option: fleqn
+```
+
+Dependency keys are `input`, `package`, `module`, `environment-file`,
+`product`, or `component`; package options follow their package as
+`package-option` lines. JSON output is a compact schema-v1 object mirroring the
+session selection shape:
+
+```json
+{
+  "schemaVersion": 1,
+  "target": {"format": "latex", "engine": "pdf", "development": false},
+  "documentClass": {"name": "article", "options": ["11pt"]},
+  "dependencies": [
+    {"kind": "package", "name": "amsmath", "options": ["fleqn"]}
+  ]
+}
+```
+
+With no declared class, `documentClass` is `null`; with no dependencies,
+`dependencies` is `[]`. Request documents and the public API are unchanged;
+this is a CLI-only inspection of the validated session.
 
 ### `environment NAME`
 
@@ -646,7 +731,7 @@ failure exits `3` and a process failure exits `4`.
 Non-interactive text output (interactive text uses a rounded `Version` panel):
 
 ```text
-version: 0.14.0
+version: <version>
 backend: texdef
 backend-version: texdef 1.10
 available: true
@@ -659,7 +744,7 @@ JSON output:
 ```json
 {
   "schemaVersion": 1,
-  "version": "0.14.0",
+  "version": "<version>",
   "backend": "texdef",
   "backendVersion": "texdef 1.10",
   "available": true,
@@ -688,6 +773,46 @@ when no diagnostic is present. A missing editor executable exits `3`; a
 non-zero editor status exits `4`. `edit` requires a source-capable target:
 plain TeX, LaTeX, or ConTeXt; plain-TeX source locations require
 `--backend engine`.
+
+### `repl`
+
+```text
+cartouche repl
+```
+
+Reads standard input line by line as strict UTF-8 until EOF, an exact trimmed
+`exit` line, or an exact trimmed `quit` line. Blank and whitespace-only lines
+are ignored. No prompts, banners, or line echoes are emitted, so piped scripts
+receive only command output on standard output and diagnostics on standard
+error.
+
+Each line is tokenized with shell-style quoting and executed as a fresh CLI
+invocation using the existing command tree, with the `cartouche` program name
+omitted. For example:
+
+```text
+meaning section --target latex
+--output json inspect section
+definitions --search section
+components --target latex --package amsmath
+```
+
+No state carries between lines; each line supplies its own flags and session
+options. Output, formatting, diagnostics, and per-line error handling follow
+the existing commands. A failed line does not stop the REPL; later lines still
+execute. `repl` inside a line is a usage error, and `request -` is a usage
+error because standard input is the REPL stream; `request FILE` remains
+allowed.
+
+`cartouche repl` accepts no positional arguments, subcommands, or options of
+its own. Invocation-level global or session flags other than `--help` and
+`--version` are usage errors with exit code `2`. Malformed UTF-8 on standard
+input or an input read failure is a fatal invocation error with exit code `2`.
+
+At EOF or `exit`/`quit`, the process exits `0` if every executed line
+succeeded; otherwise it uses the existing batch precedence `2 > 3 > 4 > 1`
+over the line exit codes. Public API and request-document schema are
+unchanged.
 
 ## Output and exit codes
 
@@ -767,7 +892,7 @@ Top-level fields:
 | `schemaVersion` | integer `1` | JSON output schema version |
 | `status` | `success`, `partial`, or `failure` | Overall report status |
 | `plans` | array | One entry per executed plan, in request order |
-| `exitCode` | integer `0`–`4` | Process exit code |
+| `exitCode` | integer `0` to `4` | Process exit code |
 
 Overall `status` is `failure` if any result is a whole-query failure or
 contains a failing fact, `partial` if any nested fact is unsupported but none
@@ -848,64 +973,3 @@ produces code `3`. A process that starts and then fails produces code `4`. A
 nested `FactResult.Unsupported` does not change the exit code; a whole
 unsupported query is a semantic failure (code `1`). A missing-asset diagnostic
 from an inspection report produces code `3`.
-
-## Distribution and verification
-
-Build the local JVM distribution:
-
-```shell
-./gradlew :cartouche-cli:installJvmDist
-```
-
-Build the portable JVM distribution ZIP:
-
-```shell
-./gradlew :cartouche-cli:jvmDistZip
-```
-
-The executable is named `cartouche`. The JVM CLI targets Java 11 bytecode and
-the project's Kotlin 2.4.0 compatibility floor. The JVM ZIP contains both the
-`bin/cartouche` launcher and the self-contained runnable
-`cartouche-with-deps-<version>.jar`, which can be executed with `java -jar`
-and has a manifest declaring `Enable-Native-Access: ALL-UNNAMED` for JNA-backed
-terminal detection. It is intentionally outside Maven publication; CI builds
-`cartouche-<version>-jvm.zip`, extracts and smoke-tests it on Java 21 and Java
-11 with `scripts/ci/cli-smoke.sh`. The smoke script checks both the extracted
-launcher and the runnable Shadow JAR for version output, help surface,
-completion generation, usage errors, and request-document validation without
-invoking TeX.
-
-Build native distribution ZIPs with the target-specific tasks:
-
-```shell
-./gradlew :cartouche-cli:linuxX64DistZip
-./gradlew :cartouche-cli:linuxArm64DistZip
-./gradlew :cartouche-cli:macosArm64DistZip
-./gradlew :cartouche-cli:mingwX64DistZip
-```
-
-Each native ZIP is named `cartouche-<version>-<platform>.zip` and extracts to
-`cartouche-<version>-<platform>/bin/cartouche` (or `cartouche.exe` on Windows),
-where `<platform>` is `linux-x64`, `linux-arm64`, `macos-arm64`, or
-`windows-x64`. The archive contains the release native executable with its
-execute permission bit set; native target link tasks are only produced on
-hosts where Kotlin/Native can link that target (Linux x64, Linux ARM64, and
-Windows x64 link on the Linux CI host; macOS ARM64 links on a macOS host).
-CI builds and retains the Linux x64, Linux ARM64, and Windows x64 native ZIPs
-as artifacts, validates all native archive layouts and executable bits with
-`scripts/ci/cli-native-archive-check.sh`, and smoke-tests the extracted Linux
-x64 executable with `scripts/ci/cli-native-smoke.sh`. The native smoke script
-covers version output, help surface, completion generation, usage errors,
-cache status, file-based and standard-input request loading, strict UTF-8
-rejection, and missing-file exit codes without invoking TeX.
-
-Both the ordinary CLI suite and host-native tests remain mock-based and
-TeX-system-free. The JVM archive and the tested native archive are produced
-from the same multiplatform source; the JVM archive remains the standalone
-runtime contract and is the only CLI archive published to the GitLab Generic
-Package registry. After both JVM smoke tests pass, the tagged release pipeline
-publishes the exact tested `cartouche-<version>-jvm.zip` (never the CLI JARs)
-to the GitLab Generic Package registry as package `cartouche-cli`, version
-`<version>`. Branch snapshot publication of the same JVM archive is
-manual-only. Native archives are build artifacts and local distributions; they
-never enter Maven publication.

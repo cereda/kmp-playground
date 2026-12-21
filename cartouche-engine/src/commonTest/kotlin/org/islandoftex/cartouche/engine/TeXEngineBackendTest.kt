@@ -386,6 +386,128 @@ class TeXEngineBackendTest {
     }
 
     @Test
+    fun `an inspection reuses meaning and shares origin and source discovery`() {
+        val fixture = fixture()
+        fixture.runner.meaningText = "\\dimen124"
+        fixture.runner.valueText = "345.0pt"
+        fixture.fileSystem.files["/tex/article.cls"] = "\\newcommand\\section{body}\n"
+
+        val result =
+            fixture.backend.execute(
+                session(TeXTarget.LaTeX()),
+                query("section", QueryKind.INSPECT),
+            )
+
+        val inspection = assertIs<QueryResult.Inspect>(result)
+        assertIs<FactResult.Success<String>>(inspection.meaning)
+        assertIs<FactResult.Success<String>>(inspection.value)
+        assertIs<FactResult.Success<DefinitionOrigin>>(inspection.origin)
+        assertIs<FactResult.Success<SourceExcerpt>>(inspection.source)
+        assertFalse(inspection.hasFailure)
+        assertEquals(3, fixture.runner.documents.size)
+        assertEquals(2, fixture.runner.documents.count { document -> "MEANING-PAYLOAD@@" in document })
+        assertEquals(1, fixture.runner.documents.count { document -> "VALUE-PAYLOAD@@" in document })
+        assertEquals(1, fixture.runner.documents.count { document -> "ORIGIN-FILE-BEGIN@@" in document })
+    }
+
+    @Test
+    fun `an inspection of a command without a value avoids a value launch`() {
+        val fixture = fixture()
+        fixture.runner.meaningText = "macro:->body"
+        fixture.fileSystem.files["/tex/article.cls"] = "\\newcommand\\section{body}\n"
+
+        val result =
+            fixture.backend.execute(
+                session(TeXTarget.LaTeX()),
+                query("section", QueryKind.INSPECT),
+            )
+
+        val inspection = assertIs<QueryResult.Inspect>(result)
+        assertIs<FactResult.Success<String>>(inspection.meaning)
+        assertIs<FactResult.Failure>(inspection.value)
+        assertIs<FactResult.Success<DefinitionOrigin>>(inspection.origin)
+        assertIs<FactResult.Success<SourceExcerpt>>(inspection.source)
+        assertEquals(2, fixture.runner.documents.size)
+    }
+
+    @Test
+    fun `an inspection keeps origin fallback while source stays not found`() {
+        val fixture = fixture()
+        fixture.runner.meaningText = "\\dimen124"
+        fixture.runner.valueText = "345.0pt"
+        fixture.fileSystem.files["/tex/article.cls"] = "\\relax\n"
+
+        val result =
+            fixture.backend.execute(
+                session(TeXTarget.LaTeX()),
+                query("section", QueryKind.INSPECT),
+            )
+
+        val inspection = assertIs<QueryResult.Inspect>(result)
+        val origin = assertIs<FactResult.Success<DefinitionOrigin>>(inspection.origin)
+        assertEquals("/tex/article.cls", origin.value.path)
+        assertIs<FactResult.Failure>(inspection.source)
+        assertEquals(3, fixture.runner.documents.size)
+    }
+
+    @Test
+    fun `an inspection preserves compile failures for every fact`() {
+        val fixture = fixture()
+        fixture.runner.engineResult =
+            ProcessResult(
+                exitCode = 1,
+                standardOutput = "! LaTeX Error: bad context.\n",
+                standardError = "",
+            )
+
+        val result =
+            fixture.backend.execute(
+                session(TeXTarget.LaTeX()),
+                query("section", QueryKind.INSPECT),
+            )
+
+        val inspection = assertIs<QueryResult.Inspect>(result)
+        listOf(
+            inspection.meaning,
+            inspection.value,
+            inspection.origin,
+            inspection.source,
+        ).forEach { fact ->
+            val failure = assertIs<FactResult.Failure>(fact)
+            assertEquals(InspectionFailureKind.COMPILE_ERROR, failure.diagnostic.kind)
+            assertEquals(1, failure.diagnostic.exitCode)
+        }
+    }
+
+    @Test
+    fun `an inspection preserves undefined failures for every fact`() {
+        val fixture = fixture()
+        fixture.runner.meaningText = "undefined"
+
+        val result =
+            fixture.backend.execute(
+                session(TeXTarget.LaTeX()),
+                query("missing", QueryKind.INSPECT),
+            )
+
+        val inspection = assertIs<QueryResult.Inspect>(result)
+        assertEquals(
+            "undefined",
+            assertIs<FactResult.Success<String>>(inspection.meaning).value,
+        )
+        listOf(
+            inspection.value,
+            inspection.origin,
+            inspection.source,
+        ).forEach { fact ->
+            val failure = assertIs<FactResult.Failure>(fact)
+            assertEquals(InspectionFailureKind.NOT_FOUND, failure.diagnostic.kind)
+            assertContains(failure.diagnostic.message, "undefined")
+        }
+        assertEquals(2, fixture.runner.documents.size)
+    }
+
+    @Test
     fun `capabilities describe the implemented engine queries and features`() {
         val fixture = fixture()
 

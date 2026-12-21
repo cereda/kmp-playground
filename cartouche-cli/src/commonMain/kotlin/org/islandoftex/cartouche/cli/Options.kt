@@ -139,6 +139,15 @@ internal class CliGlobalOptions :
 
     fun explicitBackend(): String? = backendValues.singleOptionOrNull("--backend")
 
+    fun hasExplicitOptions(): Boolean =
+        backendValues.isNotEmpty() ||
+            outputValues.isNotEmpty() ||
+            colorValues.isNotEmpty() ||
+            progressValues.isNotEmpty() ||
+            animationValues.isNotEmpty() ||
+            unicodeValues.isNotEmpty() ||
+            jobsValues.isNotEmpty()
+
     fun resolve(fallback: CliGlobalOptions): ResolvedGlobalOptions {
         val backendName =
             backendValues.singleOptionOrNull("--backend")
@@ -413,6 +422,19 @@ internal class SessionOptions(
         help = "Selects the temporary inspection directory.",
         metavar = "DIRECTORY",
     ).multiple()
+
+    fun toComponentSession(): InspectionSession {
+        if (contextValues.isNotEmpty()) {
+            usageError("The --context option is not valid for components.")
+        }
+        if (texOptionValues.isNotEmpty()) {
+            usageError("The --tex-option option is not valid for components.")
+        }
+        if (temporaryDirectoryValues.isNotEmpty()) {
+            usageError("The --temporary-directory option is not valid for components.")
+        }
+        return toSession()
+    }
 
     fun toSession(): InspectionSession {
         val targetFormat = targetValues.singleTargetFormat()

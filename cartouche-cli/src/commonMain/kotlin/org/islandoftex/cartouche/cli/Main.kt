@@ -39,6 +39,7 @@ internal fun runCli(
     environment: CliEnvironment = platformCliEnvironment,
     cacheDirectoryProvider: () -> String? = { defaultCacheDirectory() },
     presentation: CliPresentation? = null,
+    replInput: ReplInput? = null,
 ): Int {
     if (args.size == 1 && args[0] == "--version") {
         println(platformCliVersion())
@@ -64,9 +65,17 @@ internal fun runCli(
             preParsed = preParsed,
             presentation = presentation ?: LazyCliPresentation { platformCliPresentation(environment) },
             cacheDirectoryProvider = { resolvedCacheDirectory.value },
+            replInput = replInput ?: LazyReplInput { platformReplInput() },
         )
-    return try {
-        command.parse(remaining)
+    return executeCliCommand(command, remaining)
+}
+
+internal fun executeCliCommand(
+    command: CartoucheCli,
+    arguments: List<String>,
+): Int =
+    try {
+        command.parse(arguments)
         ExitCode.SUCCESS.code
     } catch (usage: UsageError) {
         command.echoHelp(usage, err = true)
@@ -83,9 +92,8 @@ internal fun runCli(
         command.echoHelp(error, err = true)
         error.statusCode
     }
-}
 
-private fun CliktCommand.echoHelp(
+internal fun CliktCommand.echoHelp(
     error: CliktError,
     err: Boolean,
 ) {

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-21
+
 ### Added
 
 * `TreasureMapProbeCache.prepare()`, an opt-in operation that opens the probe database read-write once to create or verify it without writing an entry, clearing, pruning, deleting, or self-healing, and reports failure on locked, corrupt, or I/O-invalid caches.
@@ -235,7 +237,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 * Initial unified `InspectionSession` -> `Query` -> `QueryResult` API with target-scoped DSL, Plain TeX and LaTeX support, the transitional `texdef` backend, and the first-party TeX-engine backend.
 
-[Unreleased]: https://gitlab.com/islandoftex/libraries/cartouche/compare/v0.14.0...main
+[Unreleased]: https://gitlab.com/islandoftex/libraries/cartouche/compare/v0.16.0...main
+[0.16.0]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.16.0
+[0.15.1]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.15.1
+[0.15.0]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.15.0
 [0.14.0]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.14.0
 [0.13.0]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.13.0
 [0.12.0]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.12.0
