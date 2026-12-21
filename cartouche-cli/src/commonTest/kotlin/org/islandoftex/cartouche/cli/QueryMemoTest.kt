@@ -275,28 +275,27 @@ class QueryMemoTest {
             val scope = CoroutineScope(coroutineContext + job)
             val memo = InvocationQueryMemo(scope)
             val started = CompletableDeferred<Unit>()
-            var cancelled = false
-            val work =
-                scope.async {
-                    runCatching {
-                        memo.execute(key) {
-                            started.complete(Unit)
-                            try {
-                                delay(Long.MAX_VALUE)
-                                error("unreachable")
-                            } catch (failure: CancellationException) {
-                                cancelled = true
-                                throw failure
-                            }
+            val cancelled = CompletableDeferred<Unit>()
+            scope.async {
+                runCatching {
+                    memo.execute(key) {
+                        started.complete(Unit)
+                        try {
+                            delay(Long.MAX_VALUE)
+                            error("unreachable")
+                        } catch (failure: CancellationException) {
+                            cancelled.complete(Unit)
+                            throw failure
                         }
                     }
                 }
+            }
 
             started.await()
             job.cancel()
-            work.join()
+            job.join()
 
-            assertTrue(cancelled)
+            assertTrue(cancelled.isCompleted)
         }
 
     @Test

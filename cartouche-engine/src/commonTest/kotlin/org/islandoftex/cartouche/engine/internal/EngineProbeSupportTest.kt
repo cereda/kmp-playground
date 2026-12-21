@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
+@file:Suppress("LargeClass")
+
 package org.islandoftex.cartouche.engine.internal
 
 import org.islandoftex.cartouche.ControlSequence
@@ -45,6 +47,33 @@ class EngineProbeSupportTest {
         assertEquals(encoded, encodeEngineProbeValues(values, encoded.length))
         assertNull(encodeEngineProbeValues(values, encoded.length - 1))
         assertNull(encodeEngineProbeValues(values, 0))
+    }
+
+    @Test
+    fun `kpsewhich output parsing handles blank lines and legacy output`() {
+        assertEquals(emptyList<String>(), kpsewhichOutputLines(""))
+        assertEquals(listOf("path"), kpsewhichOutputLines("path"))
+        assertEquals(listOf("path"), kpsewhichOutputLines("path\r\n"))
+        assertEquals(listOf("first", "", "last"), kpsewhichOutputLines("first\n\nlast\n"))
+
+        val requested = listOf("a.cls", "b.sty")
+        assertEquals(
+            listOf("a.cls", "b.sty"),
+            mapKpsewhichBatchAnswers(requested, "a.cls\nb.sty\n", 0),
+        )
+        assertNull(mapKpsewhichBatchAnswers(requested, "a.cls\n", 0))
+        assertNull(mapKpsewhichBatchAnswers(requested, "\nb.sty\n", 0))
+        assertEquals(
+            listOf(null, "b.sty"),
+            mapKpsewhichBatchAnswers(requested, "\nb.sty\n", 1),
+        )
+        assertEquals(
+            listOf("a.cls", null),
+            mapKpsewhichBatchAnswers(requested, "a.cls\n", 1),
+        )
+        assertNull(mapKpsewhichBatchAnswers(requested, "b.sty\n", 1))
+        assertNull(mapKpsewhichBatchAnswers(requested, "\nb.sty\nextra\n", 1))
+        assertNull(mapKpsewhichBatchAnswers(requested, "", 1))
     }
 
     @Test

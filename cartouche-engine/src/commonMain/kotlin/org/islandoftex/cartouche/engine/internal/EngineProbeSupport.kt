@@ -12,7 +12,7 @@ internal fun kpsewhichOutputLines(output: String): List<String> {
         return emptyList()
     }
     val lines = output.split('\n').map { line -> line.trimEnd('\r').trim() }
-    return if (output.endsWith('\n') && lines.isNotEmpty() && lines.last().isEmpty()) {
+    return if (output.endsWith('\n')) {
         lines.dropLast(1)
     } else {
         lines
@@ -37,6 +37,7 @@ internal fun mapKpsewhichBatchAnswers(
         lines.any { line -> line.isEmpty() } -> {
             lines
                 .takeIf { values -> values.size <= requested.size }
+                ?.map { line -> line.takeIf { it.isNotEmpty() } }
                 ?.plus(List(requested.size - lines.size) { null })
         }
 
