@@ -38,6 +38,9 @@ internal interface CliPresentation {
         options: ResolvedGlobalOptions,
     ): String
 
+    /** Returns whether semantic failures need a separate diagnostic block on stderr. */
+    fun separatesDiagnostics(options: ResolvedGlobalOptions): Boolean = true
+
     /** Runs [block] with optional progress output on standard error only. */
     fun <T> withProgress(
         message: String,

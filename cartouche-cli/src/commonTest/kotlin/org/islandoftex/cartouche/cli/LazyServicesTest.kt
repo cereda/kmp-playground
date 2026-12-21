@@ -62,6 +62,7 @@ class LazyServicesTest {
         assertEquals("key: value", lazy.renderPanel("Title", listOf("key" to "value"), options))
         lazy.renderResults(emptyList(), options)
         lazy.renderDiagnostics(emptyList(), options)
+        assertTrue(lazy.separatesDiagnostics(options))
         assertEquals("value", lazy.withProgress("Working...", options) { "value" })
         assertEquals(1, creations)
         assertEquals(listOf("text"), recording.renderedTexts)

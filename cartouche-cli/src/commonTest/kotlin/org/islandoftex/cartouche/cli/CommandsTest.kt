@@ -3,6 +3,8 @@
 
 package org.islandoftex.cartouche.cli
 
+import com.github.ajalt.mordant.rendering.AnsiLevel
+import com.github.ajalt.mordant.terminal.TerminalRecorder
 import org.islandoftex.cartouche.BackendFeature
 import org.islandoftex.cartouche.ComponentDependency
 import org.islandoftex.cartouche.ComponentKind
@@ -1144,6 +1146,36 @@ class CommandsTest {
         assertContains(json.stdout, "\"status\":\"failure\"")
         assertContains(json.stdout, "\"exitCode\":1")
         assertFalse(json.stderr.contains("absent"))
+    }
+
+    @Test
+    fun `interactive semantic failures render once without a duplicate stderr panel`() {
+        val recorder =
+            TerminalRecorder(
+                ansiLevel = AnsiLevel.NONE,
+                width = 80,
+                height = 24,
+                hyperlinks = false,
+                outputInteractive = true,
+                inputInteractive = true,
+                supportsAnsiCursor = false,
+            )
+        val executor =
+            RecordingExecutor(
+                responder = { query -> failureResult(query, InspectionFailureKind.NOT_FOUND, "absent") },
+            )
+        val result =
+            testCli(
+                "--color never --unicode always --progress never meaning foo",
+                executor = executor,
+                presentation = MordantCliPresentation(terminalInterface = recorder),
+            )
+
+        result.requireStatus(1)
+        assertContains(result.stdout, "╭─ ✗ Failure ")
+        assertContains(result.stdout, "failure (not-found): absent")
+        assertFalse(result.stdout.contains("failure (not-found): absent\nfailure (not-found): absent"))
+        assertEquals("", result.stderr)
     }
 
     @Test

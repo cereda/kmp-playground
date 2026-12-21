@@ -1150,7 +1150,7 @@ dependency of any required task.
   invalidation, cache status/clear/prune text, JSON, and progress behavior,
   Unicode policy parsing and encoding detection, glyph fallbacks, delayed
   animation cleanup, rounded panels, ruled catalog tables, source and
-  environment panels, status glyphs, clickable paths, interactive diagnostics,
+  environment panels, status glyphs, clickable paths, inline interactive failures,
   Windows UTF-8 stream decisions, golden snapshots for decorated, ASCII, pipe,
   and JSON modes, backend reuse, exact-key invocation memoization, in-flight
   deduplication, and distinct-session isolation. Native-host tests additionally
@@ -1351,9 +1351,9 @@ spinner frames, rounded panel borders, rules, quote bars, and status markers.
 Interactive text renders rounded outer key/value panels for `version`,
 `capabilities`, `metadata`, and `inspect`, source panels, environment endpoint
 panels, a PGF resolve panel, ruled definition-catalog tables, subtle multi-name
-headings, clickable paths, status glyphs, and compact failure diagnostic panels
-on stderr. Non-interactive text keeps its stable plain form and JSON keeps its
-versioned schema. `completion bash|zsh|fish` uses Clikt's completion generator
+headings, clickable paths, status glyphs, and compact failure panels rendered
+once with their result order. Non-interactive text keeps its stable plain form
+and JSON keeps its versioned schema. `completion bash|zsh|fish` uses Clikt's completion generator
 over the same command declarations and never runs the backend or TeX.
 
 ## Compatibility

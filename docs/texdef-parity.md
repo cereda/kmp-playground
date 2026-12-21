@@ -142,6 +142,12 @@ The three catalog axes are independent:
 - `DefinitionCatalogDetail.MEANINGS` adds meanings;
 - `DefinitionCatalogDetail.FULL` adds source excerpts when available.
 
+Catalog entries whose raw names cannot be represented by `ControlSequence`
+(for example, names containing whitespace or another backslash) are omitted
+instead of failing the whole catalog; the transitional backend therefore skips
+`texdef` display quirks such as `\\acute`, while the first-party engine applies
+the same portability filter to discovered names.
+
 `ignoredCommands` and `ignoredPatterns` apply independently of those axes.
 Cartouche does not imply a catalog scope from a visibility or detail setting.
 For the first-party engine, `SELECTED_COMPONENTS` covers the selected class and

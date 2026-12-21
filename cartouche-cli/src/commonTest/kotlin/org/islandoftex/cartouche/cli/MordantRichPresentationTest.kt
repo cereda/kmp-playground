@@ -47,29 +47,6 @@ class MordantRichPresentationTest {
     }
 
     @Test
-    fun `colored meaning and value payloads are dimmed`() {
-        val meaning =
-            QueryResult.Meaning(
-                Query.Meaning(ControlSequence("par")),
-                "\\protected\\long macro:->\\par",
-            )
-        val rendered =
-            presentation(interactiveRecorder())
-                .renderResults(listOf(meaning), options(color = ColorPolicy.ALWAYS))
-
-        assertContains(rendered, "\u001B[2m")
-        assertEquals("meaning: \\par → \\protected\\long macro:->\\par", stripAnsi(rendered))
-
-        val value = QueryResult.Value(Query.Value(ControlSequence("hsize")), "345.0pt")
-        val renderedValue =
-            presentation(interactiveRecorder())
-                .renderResults(listOf(value), options(color = ColorPolicy.ALWAYS))
-
-        assertContains(renderedValue, "\u001B[2m")
-        assertEquals("value: 345.0pt", stripAnsi(renderedValue))
-    }
-
-    @Test
     fun `unicode auto degrades arrow and panels in a pipe`() {
         val result = QueryResult.Meaning(Query.Meaning(ControlSequence("foo")), "bar")
         val rendered =
@@ -884,6 +861,115 @@ class MordantRichPresentationTest {
                 options(output = OutputFormat.JSON, color = ColorPolicy.ALWAYS),
             ),
         )
+    }
+
+    @Test
+    fun `meaning and value payloads keep plain text when colour is enabled`() {
+        val meaning =
+            QueryResult.Meaning(
+                Query.Meaning(ControlSequence("par")),
+                "\\protected\\long macro:->\\par",
+            )
+        val rendered =
+            presentation(interactiveRecorder())
+                .renderResults(listOf(meaning), options(color = ColorPolicy.ALWAYS))
+        assertFalse(rendered.contains("\u001B[2m"))
+        assertEquals("meaning: \\par → \\protected\\long macro:->\\par", stripAnsi(rendered))
+
+        val value = QueryResult.Value(Query.Value(ControlSequence("hsize")), "345.0pt")
+        val renderedValue =
+            presentation(interactiveRecorder())
+                .renderResults(listOf(value), options(color = ColorPolicy.ALWAYS))
+        assertFalse(renderedValue.contains("\u001B[2m"))
+        assertEquals("value: 345.0pt", stripAnsi(renderedValue))
+    }
+
+    @Test
+    fun `inspect wraps long facts inside the width cap and preserves continuation indentation`() {
+        val meaning = "macro:->" + (1..14).joinToString(" ") { token -> "token$token" }
+        val result =
+            QueryResult.Inspect(
+                query = Query.Inspect(ControlSequence("section")),
+                meaning = FactResult.Success(meaning),
+                value = FactResult.Success("value"),
+                origin =
+                    FactResult.Success(
+                        DefinitionOrigin(
+                            "article.cls",
+                            "/home/texlive/2026/texmf-dist/tex/latex/base/" +
+                                "nested/".repeat(6) +
+                                "article.cls",
+                        ),
+                    ),
+                source =
+                    FactResult.Success(
+                        SourceExcerpt(
+                            "\\newcommand\\section{\\@startsection {section}}",
+                            SourceLocation("article.cls", 302),
+                        ),
+                    ),
+            )
+        val rendered =
+            presentation(interactiveRecorder(width = 140))
+                .renderResults(listOf(result), options(color = ColorPolicy.NEVER))
+        val lines = rendered.lines()
+        assertTrue(lines.all { line -> line.length <= 100 }, "lines=$lines")
+        assertContains(rendered, "token14")
+        assertTrue(lines.any { line -> line.startsWith("│            token") }, "lines=$lines")
+        assertTrue(
+            lines.any { line -> line.startsWith("│ " + " ".repeat(11)) && line.contains("article.cls") },
+            "lines=$lines",
+        )
+    }
+
+    @Test
+    fun `definition catalog tables keep full cells within the width limit`() {
+        val definitions =
+            listOf(
+                QueryResult.DefinitionEntry(
+                    ControlSequence("section"),
+                    "macro:->\\@startsection {section} with several words to wrap cleanly",
+                    SourceExcerpt(
+                        "\\newcommand\\section{}",
+                        SourceLocation("/home/tex/latex/base/article.cls", 302),
+                    ),
+                ),
+                QueryResult.DefinitionEntry(
+                    ControlSequence("subsection"),
+                    "macro:->\\@startsection {subsection}",
+                    SourceExcerpt("\\def\\subsection{}", SourceLocation("/tex/article.cls", 310)),
+                ),
+            )
+        val result =
+            QueryResult.DefinitionCatalog(
+                query = Query.DefinitionCatalog(detail = DefinitionCatalogDetail.FULL),
+                files =
+                    listOf(
+                        QueryResult.DefinitionFile(
+                            DefinitionOrigin("article.cls", "/home/tex/latex/base/article.cls"),
+                            definitions,
+                        ),
+                    ),
+            )
+        val rendered =
+            presentation(interactiveRecorder(width = 100))
+                .renderResults(listOf(result), options(color = ColorPolicy.NEVER))
+        val lines = rendered.lines()
+        assertTrue(lines.all { line -> line.length <= 100 }, "lines=$lines")
+        assertContains(rendered, "Control sequence")
+        assertContains(rendered, "Meaning")
+        assertContains(rendered, "Source")
+        assertContains(rendered, "\\section")
+        assertContains(rendered, "\\subsection")
+        assertContains(rendered, "/home/tex/latex/base/article.cls:302")
+        assertContains(rendered, "\\newcommand\\section{}")
+        assertContains(rendered, "wrap")
+        assertContains(rendered, "─")
+
+        val colored =
+            presentation(interactiveRecorder(width = 100))
+                .renderResults(listOf(result), options(color = ColorPolicy.ALWAYS))
+        assertTrue(colored.lines().all { line -> TerminalText.visibleWidth(line) <= 100 })
     }
 
     private fun presentation(

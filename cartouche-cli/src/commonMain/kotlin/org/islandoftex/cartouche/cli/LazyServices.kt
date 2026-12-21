@@ -51,6 +51,8 @@ internal class LazyCliPresentation(
         options: ResolvedGlobalOptions,
     ): String = delegate.renderDiagnostics(diagnostics, options)
 
+    override fun separatesDiagnostics(options: ResolvedGlobalOptions): Boolean = delegate.separatesDiagnostics(options)
+
     override fun <T> withProgress(
         message: String,
         options: ResolvedGlobalOptions,

@@ -111,6 +111,8 @@ internal class MordantCliPresentation(
             }
         }
 
+    override fun separatesDiagnostics(options: ResolvedGlobalOptions): Boolean = !richContent(options)
+
     override fun <T> withProgress(
         message: String,
         options: ResolvedGlobalOptions,

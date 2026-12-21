@@ -66,6 +66,15 @@ internal class MordantTheme(
         return linkStyle(text)
     }
 
+    /** Returns the maximum panel width for the current terminal. */
+    fun renderWidth(): Int =
+        terminal.size.width
+            .coerceAtMost(MAX_CONTENT_WIDTH)
+            .coerceAtLeast(MIN_CONTENT_WIDTH)
+
+    /** Returns the width available to content inside a panel border and padding. */
+    fun contentWidth(): Int = (renderWidth() - PANEL_CHROME_WIDTH).coerceAtLeast(1)
+
     /** Renders a rounded outer panel with a title and no inner grid. */
     fun panel(
         title: String,
@@ -73,11 +82,12 @@ internal class MordantTheme(
         borderTone: TextStyle = accentStyle,
         titleTone: TextStyle = labelStyle,
     ): String {
+        val wrappedContent = TerminalText.wrap(content, contentWidth()).joinToString("\n")
         val widget =
             Panel(
                 content =
                     Text(
-                        content,
+                        wrappedContent,
                         whitespace = Whitespace.PRE_WRAP,
                         overflowWrap = OverflowWrap.BREAK_WORD,
                     ),
@@ -95,20 +105,16 @@ internal class MordantTheme(
     }
 
     /** Renders a Mordant widget at the presentation width cap. */
-    fun render(widget: com.github.ajalt.mordant.rendering.Widget): String {
-        val width =
-            terminal.size.width
-                .coerceAtMost(MAX_CONTENT_WIDTH)
-                .coerceAtLeast(MIN_CONTENT_WIDTH)
-        return terminal
-            .render(widget, width = width)
+    fun render(widget: com.github.ajalt.mordant.rendering.Widget): String =
+        terminal
+            .render(widget, width = renderWidth())
             .trimEnd('\n')
             .lines()
             .joinToString("\n") { line -> line.trimEnd() }
-    }
 
     companion object {
         const val MIN_CONTENT_WIDTH: Int = 20
         const val MAX_CONTENT_WIDTH: Int = 100
+        private const val PANEL_CHROME_WIDTH: Int = 4
     }
 }

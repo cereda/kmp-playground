@@ -49,10 +49,8 @@ internal object TexdefCatalogParser {
         query: Query.DefinitionCatalog,
         ignoredPatterns: List<Regex>,
     ) {
-        val entry = catalogEntry(line, query.detail)
-        if (entry == null) {
-            state.malformedName = true
-        } else if (!entry.isIgnored(query, ignoredPatterns)) {
+        val entry = catalogEntry(line, query.detail) ?: return
+        if (!entry.isIgnored(query, ignoredPatterns)) {
             state.definitions += entry
         }
     }
@@ -83,15 +81,6 @@ internal object TexdefCatalogParser {
                     query,
                     InspectionFailureKind.MALFORMED_OUTPUT,
                     "texdef reported an invalid definition catalog path.",
-                    exitCode,
-                )
-            }
-
-            state.malformedName -> {
-                failure(
-                    query,
-                    InspectionFailureKind.MALFORMED_OUTPUT,
-                    "texdef reported an invalid definition name.",
                     exitCode,
                 )
             }
@@ -127,7 +116,6 @@ internal object TexdefCatalogParser {
         val files = mutableListOf<QueryResult.DefinitionFile>()
         var currentFile: String? = null
         var definitions = mutableListOf<QueryResult.DefinitionEntry>()
-        var malformedName: Boolean = false
         var malformedPath: Boolean = false
     }
 

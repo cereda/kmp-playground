@@ -129,17 +129,23 @@ class TexdefOutputParserStructuredTest {
     }
 
     @Test
-    fun `an invalid definition name is malformed output`() {
+    fun `unportable definition names are skipped while portable entries remain`() {
         val result =
             parse(
-                Query.DefinitionCatalog(),
+                Query.DefinitionCatalog(detail = DefinitionCatalogDetail.MEANINGS),
                 standardOutput =
-                    "Defined by file 'broken.sty':\n" +
-                        "\\invalid name: macro:->meaning\n",
+                    "Defined by file 'amsmath.sty':\n" +
+                        "\\\\acute: \\relax\n" +
+                        "\\invalid name: macro:->meaning\n" +
+                        "\\acute: macro:->\\protect \\acute  \n" +
+                        "\\section: macro:->\\@startsection \n",
             )
 
-        val failure = assertIs<QueryResult.Failure>(result)
-        assertEquals(InspectionFailureKind.MALFORMED_OUTPUT, failure.diagnostic.kind)
+        val catalog = assertIs<QueryResult.DefinitionCatalog>(result)
+        val definitions = catalog.files.single().definitions
+        assertEquals(listOf("acute", "section"), definitions.map { it.controlSequence.name })
+        val acute = definitions.single { definition -> definition.controlSequence.name == "acute" }
+        assertEquals("macro:->\\protect \\acute", acute.meaning?.trim())
     }
 
     @Test

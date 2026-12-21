@@ -1,10 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 package org.islandoftex.cartouche.cli
 
-import com.github.ajalt.mordant.rendering.BorderType
 import com.github.ajalt.mordant.rendering.TextStyle
-import com.github.ajalt.mordant.table.Borders
-import com.github.ajalt.mordant.table.table
 import org.islandoftex.cartouche.DefinitionCatalogDetail
 import org.islandoftex.cartouche.DefinitionOrigin
 import org.islandoftex.cartouche.FactResult
@@ -38,6 +35,10 @@ internal class MordantRichRenderer(
         if (diagnostics.isEmpty()) {
             return ""
         }
+        return renderFailurePanel(diagnostics)
+    }
+
+    private fun renderFailurePanel(diagnostics: List<InspectionDiagnostic>): String {
         val title = "${glyphs.failure} Failure"
         val lines =
             diagnostics.joinToString("\n") { diagnostic ->
@@ -75,7 +76,7 @@ internal class MordantRichRenderer(
     private fun renderBlock(result: QueryResult): String =
         when (result) {
             is QueryResult.Meaning -> renderMeaning(result)
-            is QueryResult.Value -> "${theme.label("value:")} ${theme.dim(result.text)}"
+            is QueryResult.Value -> "${theme.label("value:")} ${result.text}"
             is QueryResult.Origin -> "${theme.label("origin:")} ${clickablePath(result.origin)}"
             is QueryResult.Source -> renderSourcePanel(result)
             is QueryResult.Inspect -> renderInspectPanel(result)
@@ -83,12 +84,12 @@ internal class MordantRichRenderer(
             is QueryResult.PGFKey -> renderPgfPanel(result)
             is QueryResult.DefinitionCatalog -> renderCatalog(result)
             is QueryResult.ComponentMetadata -> renderMetadataPanel(result)
-            is QueryResult.Failure -> theme.failure(diagnosticSummaryLine(result.diagnostic))
+            is QueryResult.Failure -> renderFailurePanel(listOf(result.diagnostic))
         }
 
     private fun renderMeaning(result: QueryResult.Meaning): String =
         "${theme.label("meaning:")} ${result.query.controlSequence} " +
-            "${theme.accent(glyphs.arrow)} ${theme.dim(result.text)}"
+            "${theme.accent(glyphs.arrow)} ${result.text}"
 
     private fun renderSourcePanel(result: QueryResult.Source): String {
         val content =
@@ -215,7 +216,12 @@ internal class MordantRichRenderer(
             return "${theme.label("catalog:")} ${theme.dim("<empty>")}"
         }
         return result.files.joinToString("\n\n") { file ->
-            val heading = "${theme.label("file:")} ${theme.path(file.origin.path, file.origin.path)}"
+            val heading =
+                TerminalText
+                    .wrap(
+                        "${theme.label("file:")} ${theme.path(file.origin.path, file.origin.path)}",
+                        theme.renderWidth(),
+                    ).joinToString("\n")
             val table = renderCatalogTable(file.definitions, result.query.detail)
             "$heading\n$table"
         }
@@ -231,25 +237,71 @@ internal class MordantRichRenderer(
                 DefinitionCatalogDetail.MEANINGS -> listOf("Control sequence", "Meaning")
                 DefinitionCatalogDetail.FULL -> listOf("Control sequence", "Meaning", "Source")
             }
-        val widget =
-            table {
-                borderType = if (glyphs.unicode) BorderType.ROUNDED else BorderType.ASCII
-                tableBorders = Borders.BOTTOM
-                cellBorders = Borders.NONE
-                if (theme.isColored()) {
-                    borderStyle = theme.accentStyle
-                }
-                header {
-                    cellBorders = Borders.BOTTOM
-                    rowFrom(headers.map { header -> theme.label(header) }) {}
-                }
-                body {
-                    definitions.forEach { definition ->
-                        rowFrom(catalogCells(definition, detail)) {}
+        val rows = definitions.map { definition -> catalogCells(definition, detail) }
+        val gap = "  "
+        val widths = catalogColumnWidths(headers, rows, gap.length)
+        val headerLines = layoutCatalogRow(headers.map { header -> theme.label(header) }, widths, gap)
+        val bodyLines = rows.flatMap { row -> layoutCatalogRow(row, widths, gap) }
+        val rule = glyphs.horizontalRule.repeat(theme.renderWidth())
+        return buildList {
+            addAll(headerLines)
+            add(rule)
+            addAll(bodyLines)
+            add(rule)
+        }.joinToString("\n")
+    }
+
+    private fun catalogColumnWidths(
+        headers: List<String>,
+        rows: List<List<String>>,
+        gapWidth: Int,
+    ): List<Int> {
+        val count = headers.size
+        val width = theme.renderWidth()
+        if (count == 1) {
+            return listOf(width)
+        }
+        val available = (width - gapWidth * (count - 1)).coerceAtLeast(count)
+        val natural =
+            headers.indices.map { column ->
+                val headerWidth = TerminalText.visibleWidth(headers[column])
+                val rowWidth =
+                    rows.maxOfOrNull { row ->
+                        TerminalText.visibleWidth(row[column])
+                    } ?: 0
+                maxOf(headerWidth, rowWidth)
+            }
+        val firstCap = (available / CATALOG_FIRST_COLUMN_SHARE).coerceAtLeast(1)
+        val first = minOf(maxOf(natural[0], TerminalText.visibleWidth(headers[0])), firstCap).coerceAtLeast(1)
+        return if (count == 2) {
+            listOf(first, (available - first).coerceAtLeast(1))
+        } else {
+            val remaining = (available - first).coerceAtLeast(2)
+            val second = (remaining / 2).coerceAtLeast(1)
+            listOf(first, second, (remaining - second).coerceAtLeast(1))
+        }
+    }
+
+    private fun layoutCatalogRow(
+        cells: List<String>,
+        widths: List<Int>,
+        gap: String,
+    ): List<String> {
+        val wrapped = cells.mapIndexed { column, cell -> TerminalText.wrap(cell, widths[column]) }
+        val height = wrapped.maxOfOrNull { lines -> lines.size } ?: 0
+        return (0 until height).map { lineIndex ->
+            buildString {
+                widths.indices.forEach { column ->
+                    val part = wrapped[column].getOrElse(lineIndex) { "" }
+                    append(part)
+                    if (column < widths.lastIndex) {
+                        val padding = (widths[column] - TerminalText.visibleWidth(part)).coerceAtLeast(0)
+                        append(" ".repeat(padding))
+                        append(gap)
                     }
                 }
-            }
-        return theme.render(widget)
+            }.trimEnd()
+        }
     }
 
     private fun catalogCells(
@@ -417,10 +469,11 @@ internal class MordantRichRenderer(
 
     private fun formatRows(rows: List<PanelRow>): String {
         val keyWidth = rows.maxOfOrNull { row -> row.key.length } ?: 0
+        val valueWidth = (theme.contentWidth() - keyWidth - 2).coerceAtLeast(1)
         return rows.joinToString("\n") { row ->
             val padding = " ".repeat(keyWidth - row.key.length)
             val styledKey = theme.style(row.keyStyle, row.key + padding)
-            val valueLines = row.value.split('\n')
+            val valueLines = TerminalText.wrap(row.value, valueWidth)
             buildString {
                 append(styledKey)
                 append("  ")
@@ -455,4 +508,8 @@ internal class MordantRichRenderer(
         val value: String,
         val keyStyle: TextStyle,
     )
+
+    private companion object {
+        const val CATALOG_FIRST_COLUMN_SHARE: Int = 3
+    }
 }

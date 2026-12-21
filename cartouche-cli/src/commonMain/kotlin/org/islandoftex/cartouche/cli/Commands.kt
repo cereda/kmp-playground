@@ -166,10 +166,18 @@ internal abstract class CartoucheCommand(
             } else {
                 presentation.renderResults(plans.flatMap { plan -> plan.report.results }, globals)
             }
-        echo(rendered)
-        if (exitCode != ExitCode.SUCCESS && globals.output == OutputFormat.TEXT) {
+        if (rendered.isNotEmpty()) {
+            echo(rendered)
+        }
+        if (exitCode != ExitCode.SUCCESS &&
+            globals.output == OutputFormat.TEXT &&
+            presentation.separatesDiagnostics(globals)
+        ) {
             val diagnostics = plans.flatMap { plan -> plan.report.diagnostics }
-            echo(presentation.renderDiagnostics(diagnostics, globals), err = true)
+            val renderedDiagnostics = presentation.renderDiagnostics(diagnostics, globals)
+            if (renderedDiagnostics.isNotEmpty()) {
+                echo(renderedDiagnostics, err = true)
+            }
         }
         if (exitCode != ExitCode.SUCCESS) {
             throw ProgramResult(exitCode.code)

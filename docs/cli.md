@@ -153,12 +153,13 @@ text keeps its stable script form and JSON keeps its versioned schema:
   location and excerpt in the source column.
 - Multi-result batches add a subtle heading line for simple results.
 - `meaning` renders the result separator as `→` when Unicode is available
-  (accent-coloured when colour is enabled); its meaning text, like the payload
-  of `value`, is dimmed when colour is enabled. Literal `->` text inside
-  meanings and source excerpts is never rewritten.
-- Interactive semantic failure diagnostics render as a compact red failure
-  panel on `stderr`; non-interactive text keeps `failure (kind): message` lines
-  and JSON adds no separate `stderr` diagnostics.
+  (accent-coloured when colour is enabled); literal `->` text inside meanings
+  and source excerpts is never rewritten.
+- Interactive failures render once inside their result panels on `stdout`,
+  with red failure panels for whole-query failures; no duplicate diagnostic
+  panel is written to `stderr`. Non-interactive text keeps `failure (kind): message`
+  lines and repeats diagnostic summaries on `stderr`; JSON adds no separate
+  `stderr` diagnostics.
 
 Interactive decoration never alters the stable non-interactive text payload,
 JSON values, report ordering, diagnostics, or exit codes.
@@ -817,10 +818,11 @@ unchanged.
 ## Output and exit codes
 
 Successful payloads go to standard output. Usage errors, fatal diagnostics, and
-text-mode semantic failure summaries go to standard error. Structured JSON
-output contains only the stable report payload on standard output; text-mode
-semantic failures repeat their diagnostic summaries on standard error, while
-JSON mode does not add separate stderr summaries.
+non-interactive text-mode semantic failure summaries go to standard error.
+Structured JSON output contains only the stable report payload on standard
+output. Non-interactive text-mode semantic failures repeat their diagnostic
+summaries on standard error, while interactive rich results render failures
+once in their result panels and JSON adds no separate stderr summaries.
 
 ### Text output
 
