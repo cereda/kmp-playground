@@ -1084,9 +1084,10 @@ accepts `--module NAME`, `--environment-file FILE`, `--product FILE`, and
 - `--jobs N` enables bounded parallel inspections (default `1`) on the IO
   dispatcher; reports and diagnostics stay in request order.
 - Persistent caching is enabled by default in a dedicated cache directory.
-  Entries are invalidated by file stamps plus backend and schema markers;
-  lookups are read-only, writes use the single-writer claim with graceful
-  uncached fallback, and corrupt caches self-heal on write.
+  Entries are invalidated by file stamps plus backend and schema markers,
+  including resolved dependency, format, and source paths supplied by the
+  backend; lookups are read-only, writes use the single-writer claim with
+  graceful uncached fallback, and corrupt caches self-heal on write.
 - The cache holds two collections:
 
 | Collection | Contents |

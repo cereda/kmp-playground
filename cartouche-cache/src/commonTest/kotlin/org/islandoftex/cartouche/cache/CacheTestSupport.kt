@@ -168,8 +168,14 @@ internal class RecordingBackend(
 ) : InspectionBackend {
     var executions: Int = 0
     var failure: Exception? = null
+    var stampPaths: (InspectionSession, Query<*>) -> List<String> = { _, _ -> emptyList() }
 
     override val name: String = "recording"
+
+    override fun resolvedStampPaths(
+        session: InspectionSession,
+        query: Query<*>,
+    ): List<String> = stampPaths(session, query)
 
     override fun execute(
         session: InspectionSession,

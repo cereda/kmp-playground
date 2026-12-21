@@ -803,6 +803,15 @@ missing, stale, corrupt, or marker-mismatched entries as misses; writes claim
 the single-writer lock, heal a corrupt directory once, and otherwise skip the
 write so inspections continue uncached. Entries are invalidated by file stamps
 plus backend and schema markers.
+
+Backends may implement the optional `InspectionBackend.resolvedStampPaths`
+method to supply resolved host paths for cache stamping; its default returns
+no extra paths. The first-party engine backend reports the dependency, format,
+and source paths already resolved by its asset inventory without launching
+extra processes. The transitional `texdef` backend performs one best-effort
+batched `kpsewhich` resolution of named dependency candidates and falls back
+safely when it is unavailable. The cache combines those resolved paths with
+best-effort relative candidates and recovered result paths.
 `CachedInspectionBackend` supplies its delegate's version marker to the
 TreasureMap cache, and the CLI exposes store counts, byte size, clearing, and
 stale-entry pruning without adding cache-specific inspection flags.

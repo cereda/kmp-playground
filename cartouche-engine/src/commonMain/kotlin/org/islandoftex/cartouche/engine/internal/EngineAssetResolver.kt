@@ -60,6 +60,25 @@ internal class EngineAssetResolver(
             resolveUncached(session, query)
         }
 
+    /** Returns resolved stamp paths for an already-computed resolution. */
+    fun cachedResolvedStampPaths(
+        session: InspectionSession,
+        query: Query<*>,
+    ): List<String> = resolutions.get(resolutionKey(session, query))?.cacheStampPaths().orEmpty()
+
+    /** Returns resolved stamp paths for cached resolution kinds of one session. */
+    fun cachedResolvedStampPaths(
+        session: InspectionSession,
+        kinds: List<QueryKind>,
+    ): List<String> =
+        kinds
+            .flatMap { kind ->
+                resolutions
+                    .get(ResolutionKey(session, kind, null, null))
+                    ?.cacheStampPaths()
+                    .orEmpty()
+            }.distinct()
+
     private fun resolveUncached(
         session: InspectionSession,
         query: Query<*>,

@@ -161,3 +161,21 @@ internal data class EngineAssetResolution(
     val isComplete: Boolean
         get() = missing.isEmpty()
 }
+
+/** Returns the resolved TeX asset paths suitable for cache stamping. */
+internal fun EngineAssetResolution.cacheStampPaths(): List<String> =
+    resolvedPaths.entries
+        .filter { (requirement, path) -> requirement.isCacheStamp() && path.isNotBlank() }
+        .map { (_, path) -> path }
+        .distinct()
+
+private fun EngineAssetRequirement.isCacheStamp(): Boolean =
+    when (this) {
+        is EngineAssetRequirement.Engine,
+        is EngineAssetRequirement.Tool,
+        is EngineAssetRequirement.WorkingDirectory,
+        is EngineAssetRequirement.InspectionDirectory,
+        -> false
+
+        else -> true
+    }

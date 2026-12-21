@@ -30,6 +30,7 @@ import org.islandoftex.treasuremap.use
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -382,6 +383,43 @@ class TreasureMapInspectionCacheTest {
         assertNull(cache.get(key, "backend-2"))
         assertNull(cache.get(key))
         assertEquals(result, cache.get(key, "backend-1"))
+    }
+
+    @Test
+    fun `resolved stamp paths invalidate entries when their files change`() {
+        val files = SynchronizedFileSystem(FakeFileSystem())
+        writeFile(files, "/tex/resolved.sty", "one")
+        val cache = cache(files)
+
+        cache.put(key, result, "backend-1", listOf("/tex/resolved.sty"))
+        assertEquals(result, cache.get(key, "backend-1"))
+
+        writeFile(files, "/tex/resolved.sty", "two")
+        assertNull(cache.get(key, "backend-1"))
+        assertEquals(1, cache.prune())
+    }
+
+    @Test
+    fun `cached backend passes resolved stamp paths to the persistent cache`() {
+        val files = SynchronizedFileSystem(FakeFileSystem())
+        writeFile(files, "/tex/resolved.sty", "one")
+        val cache = cache(files)
+        val backend =
+            RecordingBackend().apply {
+                stampPaths = { _, _ -> listOf("/tex/resolved.sty") }
+            }
+        val cached = CachedInspectionBackend(backend, cache)
+        val query = Query.Meaning(sequence)
+
+        assertIs<QueryResult.Meaning>(cached.execute(plainSession(), query))
+        assertEquals(1, backend.executions)
+
+        assertIs<QueryResult.Meaning>(cached.execute(plainSession(), query))
+        assertEquals(1, backend.executions)
+
+        writeFile(files, "/tex/resolved.sty", "two")
+        assertIs<QueryResult.Meaning>(cached.execute(plainSession(), query))
+        assertEquals(2, backend.executions)
     }
 
     @Test

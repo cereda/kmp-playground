@@ -209,7 +209,11 @@ answers and deterministic `NOT_FOUND` failures are cached; environment-dependent
 failures are not. Entries are invalidated by file stamps plus backend and schema
 markers. Each entry records the complete deterministic key, cached names,
 backend version marker, cache schema marker, and file stamps for session
-dependencies and recovered source/origin files. A lookup opens the database
+dependencies, resolved dependency/format/source paths supplied by the backend,
+and recovered source/origin files. Resolved paths let package and TeX-tree
+updates invalidate `meaning` and `value` answers even when the selected
+dependency is found through Kpathsea rather than in the working directory. A
+lookup opens the database
 read-only and treats missing, corrupt, mismatched, or stale entries as misses;
 writes claim the single-writer lock and degrade to uncached execution when the
 cache is unavailable or another process holds the claim; a failed open heals
@@ -539,7 +543,7 @@ Text mode uses the stable `key: value` form (interactive terminals render a
 `Cache` panel). JSON mode emits:
 
 ```json
-{"schemaVersion":1,"action":"status","directory":"/home/user/.cache/IoT/cartouche/v1","available":true,"entries":3,"bytes":2048,"schema":2}
+{"schemaVersion":1,"action":"status","directory":"/home/user/.cache/IoT/cartouche/v1","available":true,"entries":3,"bytes":2048,"schema":3}
 {"schemaVersion":1,"action":"clear","directory":"...","available":true,"cleared":1}
 {"schemaVersion":1,"action":"prune","directory":"...","available":true,"pruned":1}
 ```

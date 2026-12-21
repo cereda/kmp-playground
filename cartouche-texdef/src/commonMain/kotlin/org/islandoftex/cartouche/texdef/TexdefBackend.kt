@@ -2,14 +2,17 @@
 package org.islandoftex.cartouche.texdef
 
 import org.islandoftex.cartouche.BackendCapabilities
+import org.islandoftex.cartouche.ComponentKind
 import org.islandoftex.cartouche.DefinitionOrigin
 import org.islandoftex.cartouche.FactResult
+import org.islandoftex.cartouche.InputDependency
 import org.islandoftex.cartouche.InspectionDiagnostic
 import org.islandoftex.cartouche.InspectionEvent
 import org.islandoftex.cartouche.InspectionEventSink
 import org.islandoftex.cartouche.InspectionFailureKind
 import org.islandoftex.cartouche.InspectionSession
 import org.islandoftex.cartouche.InvalidRequestException
+import org.islandoftex.cartouche.PackageDependency
 import org.islandoftex.cartouche.ProcessCommand
 import org.islandoftex.cartouche.ProcessException
 import org.islandoftex.cartouche.ProcessResult
@@ -25,6 +28,7 @@ import org.islandoftex.cartouche.TeXTarget
 import org.islandoftex.cartouche.internal.TexdefCommandBuilder
 import org.islandoftex.cartouche.internal.TexdefOutputParser
 import org.islandoftex.cartouche.spi.InspectionBackend
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * The transitional backend implemented by the external `texdef` tool.
@@ -132,6 +136,82 @@ public class TexdefBackend(
             features = emptySet(),
         )
     }
+
+    override fun resolvedStampPaths(
+        session: InspectionSession,
+        query: Query<*>,
+    ): List<String> {
+        val names = stampCandidateNames(session, query)
+        if (names.isEmpty()) {
+            return emptyList()
+        }
+        return try {
+            val result =
+                runner.run(
+                    ProcessCommand(
+                        arguments = listOf("--format=tex", "--") + names,
+                        executable = KPSETOOL,
+                        timeout = RESOLVED_STAMP_TIMEOUT,
+                    ),
+                )
+            result.standardOutput
+                .split('\n')
+                .map { line -> line.trimEnd('\r').trim() }
+                .filter { line -> line.isNotEmpty() }
+                .distinct()
+        } catch (_: ProcessException) {
+            emptyList()
+        }
+    }
+
+    private fun stampCandidateNames(
+        session: InspectionSession,
+        query: Query<*>,
+    ): List<String> =
+        buildSet {
+            if (session.target is TeXTarget.LaTeX) {
+                add((session.documentClass?.name ?: "article") + ".cls")
+            }
+            session.dependencies.forEach { dependency ->
+                when (dependency) {
+                    is PackageDependency -> {
+                        add("${dependency.name}.sty")
+                    }
+
+                    is InputDependency -> {
+                        if (dependency.name.endsWith(".tex")) {
+                            add(dependency.name)
+                        } else {
+                            add(dependency.name)
+                            add("${dependency.name}.tex")
+                        }
+                    }
+
+                    else -> {}
+                }
+            }
+            when (query) {
+                is Query.PGFKey -> {
+                    add("pgfkeys.sty")
+                }
+
+                is Query.ComponentMetadata -> {
+                    when (query.componentKind) {
+                        ComponentKind.PACKAGE -> {
+                            add("${query.name}.sty")
+                        }
+
+                        ComponentKind.CLASS -> {
+                            add("${query.name}.cls")
+                        }
+
+                        else -> {}
+                    }
+                }
+
+                else -> {}
+            }
+        }.toList()
 
     private fun executeFacet(
         session: InspectionSession,
@@ -275,6 +355,8 @@ public class TexdefBackend(
     private companion object {
         const val NO_VALUE_DIAGNOSTIC = "Given command sequence does not contain a value."
         const val NO_VALUE_APPLICABILITY_MESSAGE = "control sequence does not define a value."
+        const val KPSETOOL = "kpsewhich"
+        val RESOLVED_STAMP_TIMEOUT = 30.seconds
     }
 
     private fun unsupported(

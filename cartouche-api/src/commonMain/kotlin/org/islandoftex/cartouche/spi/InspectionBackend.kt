@@ -65,4 +65,22 @@ public interface InspectionBackend {
      * @throws ProcessException when the process boundary itself fails.
      */
     public fun capabilities(): BackendCapabilities
+
+    /**
+     * Returns resolved host file paths that participate in answering [query]
+     * under [session] and should invalidate a cached answer when changed.
+     *
+     * Backends may return an empty list when they cannot establish resolved
+     * paths; the default implementation does so for compatibility. Returning
+     * paths must not change query results or launch additional work solely to
+     * satisfy the cache.
+     *
+     * @param session the complete inspection session.
+     * @param query the query whose cached answer is being stored.
+     * @return resolved dependency, format, or source paths to stamp.
+     */
+    public fun resolvedStampPaths(
+        session: InspectionSession,
+        query: Query<*>,
+    ): List<String> = emptyList()
 }

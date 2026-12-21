@@ -1078,6 +1078,69 @@ class TeXEngineBackendTest {
         assertEquals(3, fixture.runner.documents.size)
     }
 
+    @Test
+    fun `resolved stamp paths expose cached dependency format and source assets without new processes`() {
+        val fixture = fixture()
+        val session =
+            session(
+                TeXTarget.LaTeX(),
+                documentClass = DocumentClass("article"),
+                dependencies = listOf(PackageDependency("amsmath")),
+            )
+        val meaningQuery = Query.Meaning(ControlSequence("section"))
+
+        fixture.backend.execute(session, meaningQuery)
+        val commandCount = fixture.runner.commands.size
+        val meaningStamps = fixture.backend.resolvedStampPaths(session, meaningQuery)
+        assertEquals(commandCount, fixture.runner.commands.size)
+        assertContains(meaningStamps, "/formats/pdflatex.fmt")
+        assertContains(meaningStamps, "/tex/article.cls")
+        assertContains(meaningStamps, "/tex/amsmath.sty")
+        assertFalse(meaningStamps.any { path -> path.startsWith("/bin/") })
+
+        val inspectQuery = Query.Inspect(ControlSequence("section"))
+        val inspection = fixture.backend.execute(session, inspectQuery)
+        val inspectCommandCount = fixture.runner.commands.size
+        val inspectStamps = fixture.backend.resolvedStampPaths(session, inspectQuery)
+        assertIs<QueryResult.Inspect>(inspection)
+        assertEquals(inspectCommandCount, fixture.runner.commands.size)
+        assertContains(inspectStamps, "/formats/pdflatex.fmt")
+        assertContains(inspectStamps, "/tex/article.cls")
+        assertContains(inspectStamps, "/tex/amsmath.sty")
+        assertContains(inspectStamps, "/tex/latex.ltx")
+    }
+
+    @Test
+    fun `uncached resolved stamp path queries stay empty without launching work`() {
+        val fixture = fixture()
+        val session =
+            session(
+                TeXTarget.LaTeX(),
+                documentClass = DocumentClass("article"),
+                dependencies = listOf(PackageDependency("amsmath")),
+            )
+        val queries =
+            listOf(
+                Query.Meaning(ControlSequence("section")),
+                Query.Value(ControlSequence("hsize")),
+                Query.Origin(ControlSequence("section")),
+                Query.Source(ControlSequence("section")),
+                Query.Inspect(ControlSequence("section")),
+                Query.EnvironmentEndpoints("quote"),
+                Query.PGFKey("/key"),
+                Query.DefinitionCatalog(),
+                Query.ComponentMetadata("amsmath", ComponentKind.PACKAGE),
+            )
+
+        queries.forEach { query ->
+            assertTrue(
+                fixture.backend.resolvedStampPaths(session, query).isEmpty(),
+                "Expected no stamp paths for uncached $query",
+            )
+        }
+        assertEquals(0, fixture.runner.commands.size)
+    }
+
     private fun fixture(workingDirectory: String? = null): Fixture {
         val fileSystem = FakeEngineFileSystem()
         val runner = FakeEngineRunner(fileSystem)

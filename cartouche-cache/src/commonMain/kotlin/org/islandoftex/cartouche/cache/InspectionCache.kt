@@ -147,7 +147,7 @@ public class CachedInspectionBackend(
         if (shouldCache(result)) {
             try {
                 if (stampedCache != null && versionMarker != null) {
-                    stampedCache.put(key, result, versionMarker)
+                    stampedCache.put(key, result, versionMarker, delegatedStampPaths(session, query))
                 } else {
                     cache.put(key, result)
                 }
@@ -157,6 +157,22 @@ public class CachedInspectionBackend(
         }
         return result
     }
+
+    /** Forwards the delegate's resolved stamp paths. */
+    override fun resolvedStampPaths(
+        session: InspectionSession,
+        query: Query<*>,
+    ): List<String> = delegate.resolvedStampPaths(session, query)
+
+    private fun delegatedStampPaths(
+        session: InspectionSession,
+        query: Query<*>,
+    ): List<String> =
+        try {
+            delegate.resolvedStampPaths(session, query)
+        } catch (_: Exception) {
+            emptyList()
+        }
 
     /** The delegate backend's reported version. */
     override fun version(): String = delegate.version()
@@ -422,7 +438,7 @@ private fun mix(
     value: ULong,
 ): ULong = (hash xor value) * FNV_PRIME
 
-internal const val KEY_SCHEMA: String = "cartouche-cache-key/4"
+internal const val KEY_SCHEMA: String = "cartouche-cache-key/5"
 private const val FNV_OFFSET: ULong = 0xcbf29ce484222325uL
 private const val FNV_PRIME: ULong = 0x100000001b3uL
 private const val BYTE_MASK: ULong = 0xFFuL

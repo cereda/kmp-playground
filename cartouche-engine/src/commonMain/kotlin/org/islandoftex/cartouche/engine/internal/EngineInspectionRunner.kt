@@ -66,6 +66,7 @@ private data class EngineReadyExecution(
 )
 
 /** Runs generated TeX documents and turns protocol failures into query failures. */
+@Suppress("TooManyFunctions")
 internal class EngineInspectionRunner(
     private val runner: ProcessRunner,
     private val configuration: TeXEngineConfiguration,
@@ -91,6 +92,18 @@ internal class EngineInspectionRunner(
         session: InspectionSession,
         query: Query<*>,
     ): EngineAssetResolution = resolver.resolve(session, query)
+
+    /** Returns resolved stamp paths for a cached resolution of one query. */
+    fun cachedResolvedStampPaths(
+        session: InspectionSession,
+        query: Query<*>,
+    ): List<String> = resolver.cachedResolvedStampPaths(session, query)
+
+    /** Returns resolved stamp paths for cached resolution kinds of one session. */
+    fun cachedResolvedStampPaths(
+        session: InspectionSession,
+        kinds: List<QueryKind>,
+    ): List<String> = resolver.cachedResolvedStampPaths(session, kinds)
 
     /** Resolves source files reported by ConTeXt in load order. */
     fun resolveContextSourcePaths(

@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+* Optional `InspectionBackend.resolvedStampPaths` handoff so backends can supply resolved host paths for cache invalidation without changing query answers.
+
+### Fixed
+
+* `TreasureMapInspectionCache` entries now stamp resolved dependency, format, and source paths supplied by the backend in addition to best-effort relative candidates and recovered result files. The first-party engine reuses its existing asset inventory without extra processes; the transitional `texdef` backend performs one best-effort batched `kpsewhich` lookup and degrades safely when unavailable. Cache key and TreasureMap schema markers are bumped so older entries without resolved stamps are invalidated.
+
+## [0.20.0] - 2026-12-21
+
+### Added
+
 * Interactive terminal REPL banner and `cartouche> ` prompt, `help`, `?`, `help COMMAND`, and concise error formatting when both standard input and standard output are terminals; piped, redirected, and scripted REPL sessions stay silent and unchanged.
 * Interactive source context in source panels and source facts showing two lines before and three lines after the defining line, marking the defining line with `>`, and using `...` for truncated surroundings; reads are cached and bounded, unavailable or oversized files fall back to the exact backend excerpt, and non-interactive text, JSON, `SourceExcerpt`, `definitions --detail full`, and `texdef` parity remain unchanged.
 
@@ -304,7 +314,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 * Initial unified `InspectionSession` -> `Query` -> `QueryResult` API with target-scoped DSL, Plain TeX and LaTeX support, the transitional `texdef` backend, and the first-party TeX-engine backend.
 
-[Unreleased]: https://gitlab.com/islandoftex/libraries/cartouche/compare/v0.19.0...main
+[Unreleased]: https://gitlab.com/islandoftex/libraries/cartouche/compare/v0.20.0...main
+[0.20.0]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.20.0
 [0.19.0]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.19.0
 [0.18.1]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.18.1
 [0.18.0]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.18.0

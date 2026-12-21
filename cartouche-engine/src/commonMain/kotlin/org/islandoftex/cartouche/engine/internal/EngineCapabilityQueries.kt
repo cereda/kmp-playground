@@ -18,6 +18,7 @@ import org.islandoftex.cartouche.PGFKeyMode
 import org.islandoftex.cartouche.PackageDependency
 import org.islandoftex.cartouche.ProductDependency
 import org.islandoftex.cartouche.Query
+import org.islandoftex.cartouche.QueryKind
 import org.islandoftex.cartouche.QueryResult
 import org.islandoftex.cartouche.SourceExcerpt
 import org.islandoftex.cartouche.SourceLocation
@@ -31,6 +32,37 @@ internal class EngineCapabilityQueries(
     private val fileSystem: EngineFileSystem,
     private val probeCache: EngineProbeCache? = null,
 ) {
+    /** Returns resolved stamp paths for a previously executed capability query. */
+    fun resolvedStampPaths(
+        session: InspectionSession,
+        query: Query<*>,
+    ): List<String> =
+        when (query) {
+            is Query.PGFKey -> pgfStampPaths(session, query)
+
+            is Query.EnvironmentEndpoints -> runner.cachedResolvedStampPaths(session, CONTROL_SEQUENCE_QUERY_KINDS)
+
+            is Query.DefinitionCatalog,
+            is Query.ComponentMetadata,
+            -> runner.cachedResolvedStampPaths(session, query)
+
+            else -> emptyList()
+        }
+
+    private fun pgfStampPaths(
+        session: InspectionSession,
+        query: Query.PGFKey,
+    ): List<String> {
+        val suffix =
+            when (query.mode) {
+                PGFKeyMode.COMMON -> "${query.path}/.@cmd"
+                PGFKeyMode.EXACT -> query.path
+            }
+        portableControlSequence("pgfk@$suffix") ?: return emptyList()
+        val (pgfSession, _) = pgfSession(session)
+        return runner.cachedResolvedStampPaths(pgfSession, CONTROL_SEQUENCE_QUERY_KINDS)
+    }
+
     /** Executes one capability query. */
     fun execute(
         session: InspectionSession,
@@ -566,6 +598,13 @@ private data class CatalogInventory(
 )
 
 private const val PGF_KEYS_PACKAGE = "pgfkeys"
+
+private val CONTROL_SEQUENCE_QUERY_KINDS: List<QueryKind> =
+    listOf(
+        QueryKind.MEANING,
+        QueryKind.ORIGIN,
+        QueryKind.SOURCE,
+    )
 
 private fun ComponentKind.familyLabel(): String =
     when (this) {

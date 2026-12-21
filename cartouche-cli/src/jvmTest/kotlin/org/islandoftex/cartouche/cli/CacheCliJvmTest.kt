@@ -35,6 +35,10 @@ class CacheCliJvmTest {
                             ProcessResult(0, "texdef 1.10", "")
                         }
 
+                        command.arguments.firstOrNull() == "--format=tex" -> {
+                            ProcessResult(0, "", "")
+                        }
+
                         "--" in command.arguments -> {
                             inspections++
                             val name = command.arguments.last()
@@ -107,6 +111,10 @@ class CacheCliJvmTest {
                     when {
                         command.arguments == listOf("--version") -> {
                             ProcessResult(0, "texdef 1.10", "")
+                        }
+
+                        command.arguments.firstOrNull() == "--format=tex" -> {
+                            ProcessResult(0, "", "")
                         }
 
                         "--" in command.arguments -> {

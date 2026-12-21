@@ -134,7 +134,16 @@ public class TreasureMapInspectionCache internal constructor(
         result: QueryResult,
         backendVersion: String,
     ) {
-        val entry = entryFor(key, result, backendVersion)
+        put(key, result, backendVersion, emptyList())
+    }
+
+    internal fun put(
+        key: InspectionCacheKey,
+        result: QueryResult,
+        backendVersion: String,
+        resolvedStampPaths: Collection<String>,
+    ) {
+        val entry = entryFor(key, result, backendVersion, resolvedStampPaths)
         val written =
             try {
                 runBlocking {
@@ -303,10 +312,11 @@ public class TreasureMapInspectionCache internal constructor(
         key: InspectionCacheKey,
         result: QueryResult,
         backendVersion: String,
+        resolvedStampPaths: Collection<String>,
     ): StoredInspectionEntry {
         val payload = encodeResult(result).base64()
         val keyBytes = key.encodedBytes().base64()
-        val stamps = stampPaths(key, result).associateWith(::stampOf)
+        val stamps = stampPaths(key, result, resolvedStampPaths).associateWith(::stampOf)
         return StoredInspectionEntry(
             marker = ENTRY_MARKER,
             schemaVersion = TreasureMapInspectionCache.SCHEMA,
@@ -321,9 +331,11 @@ public class TreasureMapInspectionCache internal constructor(
     private fun stampPaths(
         key: InspectionCacheKey,
         result: QueryResult,
+        resolvedStampPaths: Collection<String>,
     ): Set<String> {
         val paths = linkedSetOf<String>()
         paths += sessionStampCandidates(key)
+        paths += resolvedStampPaths
         paths += resultStampPaths(result)
         return paths.filter { path -> path.isNotBlank() }.toSet()
     }
@@ -515,7 +527,7 @@ public class TreasureMapInspectionCache internal constructor(
     /** Markers and constants for the TreasureMap cache format. */
     public companion object {
         /** The TreasureMap cache schema marker. */
-        public const val SCHEMA: Int = 2
+        public const val SCHEMA: Int = 3
     }
 }
 

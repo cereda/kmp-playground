@@ -302,6 +302,40 @@ public class TeXEngineBackend internal constructor(
      *   launched.
      * @throws ProcessException when the process boundary itself fails.
      */
+    override fun resolvedStampPaths(
+        session: InspectionSession,
+        query: Query<*>,
+    ): List<String> =
+        when (query) {
+            is Query.Inspect -> {
+                inspectionRunner.cachedResolvedStampPaths(
+                    session,
+                    listOf(
+                        QueryKind.MEANING,
+                        QueryKind.VALUE,
+                        QueryKind.ORIGIN,
+                        QueryKind.SOURCE,
+                    ),
+                )
+            }
+
+            is Query.Meaning,
+            is Query.Value,
+            is Query.Origin,
+            is Query.Source,
+            -> {
+                inspectionRunner.cachedResolvedStampPaths(session, query)
+            }
+
+            is Query.EnvironmentEndpoints,
+            is Query.PGFKey,
+            is Query.DefinitionCatalog,
+            is Query.ComponentMetadata,
+            -> {
+                capabilityQueries.resolvedStampPaths(session, query)
+            }
+        }.distinct()
+
     override fun capabilities(): BackendCapabilities =
         BackendCapabilities(
             backendName = name,

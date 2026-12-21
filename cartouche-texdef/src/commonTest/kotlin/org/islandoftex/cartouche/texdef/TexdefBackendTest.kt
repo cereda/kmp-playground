@@ -601,6 +601,57 @@ class TexdefBackendTest {
     }
 
     @Test
+    fun `resolved stamp paths batch candidate lookups and degrade on failures`() {
+        val commands = mutableListOf<ProcessCommand>()
+        val foundNames = setOf("report.cls", "amsmath.sty", "pgfkeys.sty", "article.cls")
+        val runner =
+            ProcessRunner { command ->
+                commands += command
+                val requested = command.arguments.dropWhile { argument -> argument != "--" }.drop(1)
+                val paths =
+                    requested
+                        .filter { name -> name in foundNames }
+                        .joinToString("\n") { name -> "/tex/$name" }
+                ProcessResult(0, paths, "")
+            }
+        val backend = TexdefBackend(runner)
+        val session =
+            session(TeXTarget.LaTeX()).copy(
+                documentClass = org.islandoftex.cartouche.DocumentClass("report"),
+                dependencies = listOf(PackageDependency("amsmath")),
+            )
+
+        val meaning = backend.resolvedStampPaths(session, Query.Meaning(ControlSequence("section")))
+        assertEquals(listOf("/tex/report.cls", "/tex/amsmath.sty"), meaning)
+        assertEquals("kpsewhich", commands.last().executable)
+        assertEquals(
+            listOf("--format=tex", "--", "report.cls", "amsmath.sty"),
+            commands.last().arguments,
+        )
+
+        val pgf = backend.resolvedStampPaths(session, Query.PGFKey("/key"))
+        assertEquals(listOf("/tex/report.cls", "/tex/amsmath.sty", "/tex/pgfkeys.sty"), pgf)
+
+        val metadata =
+            backend.resolvedStampPaths(
+                session,
+                Query.ComponentMetadata("article", ComponentKind.CLASS),
+            )
+        assertEquals(listOf("/tex/report.cls", "/tex/amsmath.sty", "/tex/article.cls"), metadata)
+
+        val plain = TexdefBackend(RecordingRunner())
+        assertTrue(plain.resolvedStampPaths(session(TeXTarget.Plain()), Query.Meaning(ControlSequence("x"))).isEmpty())
+
+        val failing =
+            TexdefBackend(
+                ProcessRunner {
+                    throw ProcessException("boundary failed")
+                },
+            )
+        assertTrue(failing.resolvedStampPaths(session, Query.Meaning(ControlSequence("section"))).isEmpty())
+    }
+
+    @Test
     fun `the backend reports its capabilities`() {
         val backend = TexdefBackend(RecordingRunner())
 
