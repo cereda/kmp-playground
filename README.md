@@ -887,7 +887,10 @@ val backend = CachedInspectionBackend(delegate, cache)
 
 It stores entries in a TreasureMap database, marks them with cache schema and
 backend version, and validates file stamps for session dependencies and
-recorded source/origin files without a TTL. Lookups are read-only and degrade
+recorded source/origin files without a TTL. Relative session candidates are
+anchored to the invocation working directory and stored as normalized absolute
+stamp paths, so validation is independent of the reading process's working
+directory. Lookups are read-only and degrade
 to misses when missing, stale, corrupt, or locked; writes use the
 single-writer claim, self-heal a corrupt directory once, and otherwise continue
 uncached. Cache keys are derived deterministically from backend identity, the
@@ -1086,8 +1089,10 @@ accepts `--module NAME`, `--environment-file FILE`, `--product FILE`, and
 - Persistent caching is enabled by default in a dedicated cache directory.
   Entries are invalidated by file stamps plus backend and schema markers,
   including resolved dependency, format, and source paths supplied by the
-  backend; lookups are read-only, writes use the single-writer claim with
-  graceful uncached fallback, and corrupt caches self-heal on write.
+  backend; relative candidates are anchored to the invocation working directory
+  and stored as absolute paths. Lookups are read-only, writes use the
+  single-writer claim with graceful uncached fallback, and corrupt caches
+  self-heal on write.
 - The cache holds two collections:
 
 | Collection | Contents |
@@ -1104,7 +1109,9 @@ accepts `--module NAME`, `--environment-file FILE`, `--product FILE`, and
   executable/asset probes and Kpathsea lookups, and deduplicates exact duplicate
   query results while keeping distinct sessions and queries isolated. For the
   engine backend, cold probe-cache preparation and queued probe writes run in
-  the background and are joined before the command returns.
+  the background, are flushed before each operation returns, and have their
+  background scope closed when the invocation ends; late stores are written
+  synchronously instead of being dropped.
 
 ### Presentation
 
@@ -1141,11 +1148,14 @@ CLI declarations.
 - `repl` reads commands line by line from standard input and executes each
   through the existing command semantics. When both standard input and standard
   output are terminals it shows a banner and `cartouche> ` prompt, supports
-  in-memory arrow-key line editing with a bounded draft-preserving history (the
-  last 100 non-empty submitted lines, consecutive duplicates suppressed, never
-  persisted, with no completion), supports `help`, `?`, and `help COMMAND`, and
-  shortens error output; piped, redirected, or scripted sessions remain silent
-  with the plain line-oriented behavior.
+  Unicode grapheme-aware in-memory arrow-key line editing and a bounded
+  draft-preserving history (the last 100 non-empty submitted lines,
+  consecutive duplicates suppressed, never persisted, with no completion),
+  saves and restores native terminal input/output modes (including POSIX
+  `termios` and Windows virtual-terminal modes, falling back to the plain line
+  reader when raw mode is unavailable), supports `help`, `?`, and `help COMMAND`,
+  and shortens error output; piped, redirected, or scripted sessions remain
+  silent with the plain line-oriented behavior.
 - `origin`, `source`, and `edit` work for plain TeX, LaTeX, and ConTeXt, with
   plain-TeX lookup requiring `--backend engine`; component metadata works for
   LaTeX and ConTeXt, with metadata kinds matched to the target; PGF commands

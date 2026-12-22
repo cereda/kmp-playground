@@ -81,6 +81,42 @@ class ProbeWarmupJvmTest {
     }
 
     @Test
+    fun `close waits for an in-flight background store to finish`() {
+        val started = CountDownLatch(1)
+        val completed = CountDownLatch(1)
+        val cache =
+            WarmingProbeCache(
+                object : EngineProbeCache {
+                    override fun load(
+                        key: String,
+                        environment: Map<String, String>,
+                    ): String? = null
+
+                    override fun store(
+                        key: String,
+                        value: String,
+                        files: List<String>,
+                        environment: Map<String, String>,
+                    ) {
+                        started.countDown()
+                        Thread.sleep(STORE_DELAY_MILLIS)
+                        completed.countDown()
+                    }
+                },
+            ) { true }
+
+        cache.store("key", "value", listOf("/a"), mapOf("PATH" to "/bin"))
+        assertTrue(started.await(5, TimeUnit.SECONDS))
+        cache.close()
+
+        assertEquals(0, completed.count)
+    }
+
+    private companion object {
+        const val STORE_DELAY_MILLIS = 200L
+    }
+
+    @Test
     fun `concurrent stores and flushes persist every queued entry`() {
         val entryCount = 64
         val delegate = BlockingProbeCache()

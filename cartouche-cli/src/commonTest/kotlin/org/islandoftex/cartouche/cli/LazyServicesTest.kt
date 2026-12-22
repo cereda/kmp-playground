@@ -41,6 +41,26 @@ class LazyServicesTest {
     }
 
     @Test
+    fun `lazy executor shutdown reaches only a created delegate`() {
+        val recording = RecordingExecutor()
+        var creations = 0
+        val lazy =
+            LazyInspectionExecutor {
+                creations += 1
+                recording
+            }
+        lazy.shutdown()
+        assertEquals(0, creations)
+        assertEquals(0, recording.shutdowns)
+
+        lazy.ensureAvailable(BackendChoice.TEXDEF)
+        lazy.shutdown()
+        lazy.shutdown()
+        assertEquals(1, creations)
+        assertEquals(2, recording.shutdowns)
+    }
+
+    @Test
     fun `lazy presentation is created on first render or progress call`() {
         val recording = RecordingPresentation()
         var creations = 0

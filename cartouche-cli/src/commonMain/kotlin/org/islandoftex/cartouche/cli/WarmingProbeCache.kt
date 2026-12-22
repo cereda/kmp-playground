@@ -8,6 +8,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
@@ -29,7 +30,10 @@ import kotlin.concurrent.atomics.update
  * once preparation completes, so later engine processes overlap the writes as
  * well. [flush] joins preparation and every draining pass before returning;
  * concurrent flushes and background drains share one writer lock so writes
- * never contend for the store's single-writer claim.
+ * never contend for the store's single-writer claim. [close] flushes, then
+ * cancels the background scope so no worker outlives the owning invocation;
+ * stores arriving after that point are written synchronously instead of being
+ * queued.
  */
 internal class WarmingProbeCache(
     private val delegate: EngineProbeCache,
@@ -48,6 +52,7 @@ internal class WarmingProbeCache(
         }
     private val warmupStarted = AtomicBoolean(false)
     private val drainScheduled = AtomicBoolean(false)
+    private val closed = AtomicBoolean(false)
     private val drainMutex = Mutex()
     private val pending = AtomicReference<List<PendingProbeStore>>(emptyList())
 
@@ -83,7 +88,11 @@ internal class WarmingProbeCache(
                 environment = environment.toMap(),
             )
         pending.update { current -> current + entry }
-        scheduleDrain()
+        if (closed.load()) {
+            runBlocking { drainMutex.withLock { drainPending() } }
+        } else {
+            scheduleDrain()
+        }
     }
 
     /** Waits for preparation and persists every queued probe store. */
@@ -99,6 +108,20 @@ internal class WarmingProbeCache(
         }
     }
 
+    /**
+     * Persists queued stores and releases the background scope.
+     *
+     * Subsequent stores are written synchronously, so a late write still lands
+     * instead of being dropped with the cancelled scope. Closing is idempotent.
+     */
+    fun close() {
+        if (closed.compareAndSet(false, true)) {
+            flush()
+            warmup.cancel()
+            workerScope.cancel()
+        }
+    }
+
     private fun startWarmup() {
         if (warmupStarted.compareAndSet(false, true)) {
             warmup.start()
@@ -106,6 +129,9 @@ internal class WarmingProbeCache(
     }
 
     private fun scheduleDrain() {
+        if (closed.load()) {
+            return
+        }
         if (drainScheduled.compareAndSet(false, true)) {
             workerScope.launch {
                 try {

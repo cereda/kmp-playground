@@ -158,6 +158,9 @@ internal interface InspectionExecutor {
     }
 
     fun capabilities(backend: BackendChoice): org.islandoftex.cartouche.BackendCapabilities
+
+    /** Releases invocation-scoped resources; the default implementation does nothing. */
+    fun shutdown() {}
 }
 
 internal fun interface RequestLoader {

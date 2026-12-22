@@ -49,6 +49,10 @@ internal class FacadeInspectionExecutor(
         probeCaches.forEach(WarmingProbeCache::flush)
     }
 
+    override fun shutdown() {
+        probeCaches.forEach(WarmingProbeCache::close)
+    }
+
     override fun ensureAvailable(backend: BackendChoice) {
         try {
             if (!facade(backend).isAvailable) {

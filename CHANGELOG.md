@@ -7,15 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+* Terminal presentation and the shared REPL line editor now measure visible terminal columns for Unicode grapheme clusters, keeping wide, combining, emoji, flag, and joined sequences intact through wrapping, cursor placement, editing, transpose, and word operations.
+
 ### Changed
 
 * Updated JNA from 5.14.0 to 5.19.1 for the JVM CLI's Windows console codepage integration, and replaced the configurable GitLab group and project identifiers in `gradle.properties` with fixed build-script constants.
 * `cache status` documentation now defines `available` as a resolved nonblank default cache root; writability and lock failures continue to degrade safely at operation time without changing reported availability.
+* Cache file stamps now anchor relative dependency candidates to the writing invocation's working directory and store absolute paths, so validation no longer depends on the reading process's working directory.
+* The CLI flushes and cancels background probe-cache workers deterministically when an invocation ends; late probe stores are written synchronously instead of being dropped with the cancelled scope.
 
 ### Fixed
 
 * CLI argument preprocessing now preserves option values verbatim when they resemble package, module, or environment flags, including separated values of `--tex-option` and `--editor-argument`.
-* Terminal presentation and the shared REPL line editor now measure visible terminal columns for Unicode grapheme clusters, keeping wide, combining, emoji, flag, and joined sequences intact through wrapping, cursor placement, editing, transpose, and word operations.
 * Native POSIX REPL raw mode now saves and restores the complete terminal settings, including `VMIN` and `VTIME`; the native Windows REPL enables and restores virtual-terminal input and output processing and falls back to the plain line reader when unsupported.
 * Corrected `TreasureMapInspectionCache.prune()` documentation to match its schema, key/payload, and file-stamp cleanup behavior.
 

@@ -39,6 +39,7 @@ internal class RecordingExecutor(
     var ensureFailure: CliFailureException? = null
     var executeFailure: CliFailureException? = null
     var lastJobs: Int? = null
+    var shutdowns: Int = 0
 
     override fun ensureAvailable(backend: BackendChoice) {
         ensuredBackends += backend
@@ -69,6 +70,10 @@ internal class RecordingExecutor(
     override fun capabilities(backend: BackendChoice): BackendCapabilities {
         capabilityRequests += backend
         return capabilities
+    }
+
+    override fun shutdown() {
+        shutdowns += 1
     }
 }
 

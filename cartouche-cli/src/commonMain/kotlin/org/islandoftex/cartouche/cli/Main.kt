@@ -42,8 +42,12 @@ internal fun runCli(
     replInput: ReplInput? = null,
 ): Int {
     if (args.size == 1 && args[0] == "--version") {
-        println(platformCliVersion())
-        return ExitCode.SUCCESS.code
+        return try {
+            println(platformCliVersion())
+            ExitCode.SUCCESS.code
+        } finally {
+            executor?.shutdown()
+        }
     }
     val preParsed = PreParsedPackageOptions()
     val remaining = preprocessArguments(args.toList(), preParsed)
@@ -55,19 +59,23 @@ internal fun runCli(
         executor ?: LazyInspectionExecutor {
             FacadeInspectionExecutor(cacheDirectory = resolvedCacheDirectory.value)
         }
-    val command =
-        CartoucheCli(
-            executor = actualExecutor,
-            requestLoader = requestLoader ?: LazyRequestLoader { HostRequestLoader(platformRequestFileSystem()) },
-            editorLauncher = editorLauncher ?: LazyEditorLauncher { platformEditorLauncher() },
-            environment = environment,
-            version = platformCliVersion(),
-            preParsed = preParsed,
-            presentation = presentation ?: LazyCliPresentation { platformCliPresentation(environment) },
-            cacheDirectoryProvider = { resolvedCacheDirectory.value },
-            replInput = replInput ?: LazyReplInput { platformReplInput() },
-        )
-    return executeCliCommand(command, remaining)
+    return try {
+        val command =
+            CartoucheCli(
+                executor = actualExecutor,
+                requestLoader = requestLoader ?: LazyRequestLoader { HostRequestLoader(platformRequestFileSystem()) },
+                editorLauncher = editorLauncher ?: LazyEditorLauncher { platformEditorLauncher() },
+                environment = environment,
+                version = platformCliVersion(),
+                preParsed = preParsed,
+                presentation = presentation ?: LazyCliPresentation { platformCliPresentation(environment) },
+                cacheDirectoryProvider = { resolvedCacheDirectory.value },
+                replInput = replInput ?: LazyReplInput { platformReplInput() },
+            )
+        executeCliCommand(command, remaining)
+    } finally {
+        actualExecutor.shutdown()
+    }
 }
 
 internal fun executeCliCommand(

@@ -460,6 +460,86 @@ class TreasureMapInspectionCacheTest {
     }
 
     @Test
+    fun `relative stamp candidates are anchored to the writing working directory`() {
+        val fake = FakeFileSystem()
+        fake.createDirectories("/first".toPath())
+        fake.workingDirectory = "/first".toPath()
+        val files = SynchronizedFileSystem(fake)
+        writeFile(files, "/first/article.cls", "one")
+        val session =
+            InspectionSession(
+                target = TeXTarget.LaTeX(),
+                documentClass = DocumentClass("article"),
+            )
+        val classKey = InspectionCacheKey("engine", session, Query.Meaning(sequence))
+        val cache = cache(files)
+        cache.put(classKey, result, "backend-1")
+
+        assertEquals(setOf("/first/article.cls"), storedStamps(files, classKey).keys)
+
+        writeFile(files, "/second/article.cls", "different")
+        fake.workingDirectory = "/second".toPath()
+        assertEquals(result, cache.get(classKey, "backend-1"))
+        writeFile(files, "/first/article.cls", "changed")
+        assertNull(cache.get(classKey, "backend-1"))
+    }
+
+    @Test
+    fun `windows drive stamp paths are normalized as absolute`() {
+        val fake = FakeFileSystem()
+        fake.createDirectories("/first".toPath())
+        fake.workingDirectory = "/first".toPath()
+        val files = SynchronizedFileSystem(fake)
+        val query = Query.Origin(sequence)
+        val originKey = InspectionCacheKey("engine", plainSession(), query)
+        val origin = QueryResult.Origin(query, DefinitionOrigin("defs.sty", "C:/tex/defs.sty"))
+        val cache = cache(files)
+        cache.put(originKey, origin, "backend-1")
+
+        assertEquals(setOf("C:\\tex\\defs.sty"), storedStamps(files, originKey).keys)
+    }
+
+    @Test
+    fun `missing relative stamp candidates follow the anchored directory`() {
+        val fake = FakeFileSystem()
+        fake.createDirectories("/first".toPath())
+        fake.workingDirectory = "/first".toPath()
+        val files = SynchronizedFileSystem(fake)
+        val session =
+            InspectionSession(
+                target = TeXTarget.LaTeX(),
+                documentClass = DocumentClass("article"),
+            )
+        val classKey = InspectionCacheKey("engine", session, Query.Meaning(sequence))
+        val cache = cache(files)
+        cache.put(classKey, result, "backend-1")
+
+        writeFile(files, "/second/article.cls", "elsewhere")
+        fake.workingDirectory = "/second".toPath()
+        assertEquals(result, cache.get(classKey, "backend-1"))
+        writeFile(files, "/first/article.cls", "here")
+        assertNull(cache.get(classKey, "backend-1"))
+    }
+
+    private fun storedStamps(
+        files: FileSystem,
+        key: InspectionCacheKey,
+    ): Map<String, StoredCacheStamp> =
+        runBlocking {
+            treasureMap(Storage.directory(files, "/cache".toPath())) {
+                openMode = OpenMode.ReadOnly
+            }.use { db ->
+                val entry =
+                    db
+                        .collection<StoredInspectionEntry>(
+                            "entries",
+                            schemaVersion = TreasureMapInspectionCache.SCHEMA,
+                        ).get(key.fileHash())
+                requireNotNull(entry).stamps
+            }
+        }
+
+    @Test
     fun `result origin files participate in stamp validation`() {
         val files = SynchronizedFileSystem(FakeFileSystem())
         writeFile(files, "/tex/defs.sty", "body")

@@ -811,10 +811,13 @@ and source paths already resolved by its asset inventory without launching
 extra processes. The transitional `texdef` backend performs one best-effort
 batched `kpsewhich` resolution of named dependency candidates and falls back
 safely when it is unavailable. The cache combines those resolved paths with
-best-effort relative candidates and recovered result paths.
-`CachedInspectionBackend` supplies its delegate's version marker to the
-TreasureMap cache, and the CLI exposes store counts, byte size, clearing, and
-stale-entry pruning without adding cache-specific inspection flags.
+best-effort relative candidates and recovered result paths, anchoring relative
+candidates to the writing invocation's working directory and storing normalized
+absolute stamp paths so later validation does not depend on the reading
+process's working directory. `CachedInspectionBackend` supplies its delegate's
+version marker to the TreasureMap cache, and the CLI exposes store counts, byte
+size, clearing, and stale-entry pruning without adding cache-specific
+inspection flags.
 
 The first-party engine additionally accepts an optional persistent probe cache
 for positive host probes and asset-resolution facts:
@@ -1166,26 +1169,28 @@ dependency of any required task.
 - Cache tests cover deterministic keys, every result codec, memory and file
   storage, TTL, byte budgets, checksums, corruption, atomic writes, eviction,
   explicit invalidation, concurrent access, and cache-failure degradation, plus
-  TreasureMap stamp validation, backend/schema markers, read-only misses,
-  single-writer conflicts, self-healing writes, pruning, disk size, positive
-  probe caching, environment snapshots, revalidation, negative-result
-  exclusion, and shared-root collection isolation.
+  TreasureMap stamp validation, anchored relative and normalized absolute stamp
+  paths, backend/schema markers, read-only misses, single-writer conflicts,
+  self-healing writes, pruning, disk size, positive probe caching, environment
+  snapshots, revalidation, negative-result exclusion, and shared-root
+  collection isolation.
 - CLI tests cover bounded parallel execution, stable report ordering, failure
   propagation, job-count validation, default persistent cache reuse and
   invalidation, cache status/clear/prune text, JSON, and progress behavior,
-  Unicode policy parsing and encoding detection, glyph fallbacks, delayed
-  animation cleanup, rounded panels, ruled catalog tables, source and
+  background probe-cache flushing and worker-scope shutdown, Unicode policy
+  parsing and encoding detection, grapheme-width measurement, glyph fallbacks,
+  delayed animation cleanup, rounded panels, ruled catalog tables, source and
   environment panels, interactive source context, path-aware wrapping, status
-  glyphs, clickable paths, inline interactive failures, interactive REPL
-  banner/help/error formatting, Windows UTF-8 stream decisions, golden snapshots
-  for decorated, ASCII, pipe, and JSON modes, backend reuse, exact-key invocation
-  memoization, in-flight
+  glyphs, clickable paths, inline interactive failures, grapheme-aware
+  interactive REPL line editing, REPL banner/help/error formatting, Windows
+  UTF-8 stream decisions, golden snapshots for decorated, ASCII, pipe, and JSON
+  modes, backend reuse, exact-key invocation memoization, in-flight
   deduplication, and distinct-session isolation. Native-host tests additionally
   cover strict UTF-8 request decoding, POSIX file and standard-input byte
   boundaries, missing/invalid paths, editor exit-status mapping and launch
-  failures, environment access, generated version wiring, and native runtime
-  presentation setup; the same common presentation and command tests run on
-  JVM and Linux x64.
+  failures, environment access, generated version wiring, terminal-mode
+  restoration helpers, and native runtime presentation setup; the same common
+  presentation and command tests run on JVM and Linux x64.
 - Engine tests cover memoized executable probes, immutable session asset
   resolution reuse, Kpathsea lookup deduplication, persistent positive probe
   reuse, environment and stamp invalidation, executable/tool revalidation,
@@ -1295,20 +1300,22 @@ activity. Reproducible end-to-end CLI benchmarks live in
 ordinary CI gates.
 
 The non-published `cartouche-cli` module is Kotlin Multiplatform for the JVM,
-Linux x64, Linux ARM64, macOS ARM64, and Windows x64. It produces the
-`cartouche` JVM distribution ZIP `cartouche-<version>-jvm.zip`, containing the
-launcher and a self-contained runnable Shadow JAR
-(`cartouche-with-deps-<version>.jar`), plus native distribution ZIPs
-`cartouche-<version>-linux-x64.zip`, `cartouche-<version>-linux-arm64.zip`,
-`cartouche-<version>-macos-arm64.zip`, and
+Linux x64, Linux ARM64, macOS ARM64, and Windows x64, and defines native
+distribution packaging tasks for its native targets. CI builds the `cartouche`
+JVM distribution ZIP `cartouche-<version>-jvm.zip`, containing the launcher and
+a self-contained runnable Shadow JAR (`cartouche-with-deps-<version>.jar`),
+plus native distribution ZIPs `cartouche-<version>-linux-x64.zip`,
+`cartouche-<version>-linux-arm64.zip`, and
 `cartouche-<version>-windows-x64.zip`, each containing
-`cartouche-<version>-<platform>/bin/cartouche` (or `cartouche.exe`). The
-command, request, rendering, and Mordant presentation contracts live in
-`commonMain`; platform entry/runtime, request-file, editor, terminal encoding,
-and Windows stream-adaptation seams are actuals in `jvmMain`, `nativeMain`,
-`posixMain`, and `mingwMain`. The CLI JARs and native executables never enter
-Maven publication; the exact tested JVM ZIP is the only CLI archive published
-to the GitLab Generic Package registry as package `cartouche-cli`.
+`cartouche-<version>-<platform>/bin/cartouche` (or `cartouche.exe`). CI also
+compiles and test-compiles the macOS ARM64 Klib but does not link or package a
+macOS distribution. The command, request, rendering, and Mordant presentation
+contracts live in `commonMain`; platform entry/runtime, request-file, editor,
+terminal encoding, and Windows stream-adaptation seams are actuals in
+`jvmMain`, `nativeMain`, `posixMain`, and `mingwMain`. The CLI JARs and native
+executables never enter Maven publication; the exact tested JVM ZIP is the only
+CLI archive published to the GitLab Generic Package registry as package
+`cartouche-cli`.
 
 The CLI accepts global `--jobs N` (default `1`). With `--jobs` greater than
 one, independent query tasks across all plans run under a bounded coroutine
@@ -1320,15 +1327,18 @@ wraps each selected backend with `CachedInspectionBackend` and
 first-party engine backend additionally receives a `TreasureMapProbeCache` over
 the same directory so positive host probes and asset resolutions persist in
 the separate `probes` collection. For that backend, the CLI starts a cold cache
-preparation in the background on the first queued probe store and drains queued probe
-stores on a background writer while engine and Kpathsea processes continue;
-reads during an in-flight preparation miss instead of racing it, and the
-invocation joins preparation and drains all queued stores before returning or
-reporting a failure. Preparation and background writes are best effort and add
-no flags, output, or exit codes. The CLI adds `cache status`, `cache clear`,
-and `cache prune` actions whose counts cover both collections, whose byte size
-reports the shared root, and whose progress shares the existing stderr-only
-presentation policies.
+preparation in the background on the first queued probe store and drains queued
+probe stores on a background writer while engine and Kpathsea processes
+continue; reads during an in-flight preparation miss instead of racing it, and
+each invocation flushes preparation and queued stores before returning or
+reporting a failure. The executor closes the background scope when the
+invocation ends, and any late store is written synchronously instead of being
+dropped with the cancelled scope. Preparation and background writes are best
+effort and add no flags, output, or exit codes. The CLI adds `cache status`,
+`cache clear`, and `cache prune` actions whose counts cover both collections,
+whose byte size reports the shared root, whose availability reports only a
+resolved nonblank default cache root without probing writability or lock state,
+and whose progress shares the existing stderr-only presentation policies.
 
 The engine and CLI share a set of invocation-scoped performance foundations
 without sharing TeX state. One backend/facade instance is reused between
@@ -1400,16 +1410,22 @@ keeps its stable plain form and JSON keeps its versioned schema.
 
 When both standard input and standard output are terminals, `cartouche repl`
 shows a banner and uses the shared KMP line editor behind the `cartouche> `
-prompt. The common editing machine handles cursor movement, basic line
-editing, and an in-memory history of up to 100 submitted non-empty lines with
-consecutive duplicate suppression and draft preservation; it never persists
-history and has no completion. Thin platform terminal actuals provide
-raw-mode input, byte reads, output, width, and restoration on JVM, POSIX, and
-Windows, falling back to the plain line reader when raw mode is unavailable.
-The REPL also recognizes `help`, `?`, and `help COMMAND`, and formats errors
-concisely. Piped, redirected, and scripted repl sessions remain silent and
-unchanged. `completion bash|zsh|fish` uses Clikt's completion generator over
-the same command declarations and never runs the backend or TeX.
+prompt. The common editing machine measures display columns for Unicode
+grapheme clusters, so wide, combining, emoji, flag, and joined sequences stay
+intact through wrapping, cursor movement, insertion, deletion, transpose, and
+word operations; it also keeps an in-memory history of up to 100 submitted
+non-empty lines with consecutive duplicate suppression and draft preservation.
+It never persists history and has no completion. Thin platform terminal actuals
+provide raw-mode input, byte reads, output, width, and restoration on JVM,
+POSIX, and Windows, falling back to the plain line reader when raw mode is
+unavailable. Native POSIX raw mode saves and restores the complete `termios`
+state, including `VMIN` and `VTIME`; the native Windows REPL saves and restores
+console input and output modes and configures virtual-terminal input and output
+processing, rolling back if enabling output processing fails. The REPL also
+recognizes `help`, `?`, and `help COMMAND`, and formats errors concisely.
+Piped, redirected, and scripted repl sessions remain silent and unchanged.
+`completion bash|zsh|fish` uses Clikt's completion generator over the same
+command declarations and never runs the backend or TeX.
 
 ## Compatibility
 

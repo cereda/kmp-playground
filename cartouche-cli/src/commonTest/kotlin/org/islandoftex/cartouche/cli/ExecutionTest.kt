@@ -148,6 +148,19 @@ class ExecutionTest {
     }
 
     @Test
+    fun `shutdown closes registered probe caches and is idempotent`() {
+        val executor =
+            FacadeInspectionExecutor(
+                runnerFactory = { ProcessRunner { ProcessResult(0, "", "") } },
+                cacheDirectory = "/tmp/cartouche-cache",
+            )
+        executor.capabilities(BackendChoice.ENGINE)
+
+        executor.shutdown()
+        executor.shutdown()
+    }
+
+    @Test
     fun `ensureAvailable covers available unavailable and process failures`() {
         val available =
             FacadeInspectionExecutor {

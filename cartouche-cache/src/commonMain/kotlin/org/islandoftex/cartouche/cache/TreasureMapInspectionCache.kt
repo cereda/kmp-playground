@@ -88,6 +88,18 @@ public class TreasureMapInspectionCache internal constructor(
 
     private val root: Path = directory.toPath()
 
+    /**
+     * Invocation working directory used to anchor relative stamp candidates.
+     * Captured once so a cache entry records stable absolute stamp keys and
+     * validation does not depend on the reading process's working directory.
+     */
+    private val stampBase: Path =
+        try {
+            files.canonicalize(".".toPath())
+        } catch (_: Exception) {
+            ".".toPath()
+        }
+
     override fun get(key: InspectionCacheKey): QueryResult? = get(key, "")
 
     /**
@@ -338,7 +350,24 @@ public class TreasureMapInspectionCache internal constructor(
         paths += sessionStampCandidates(key)
         paths += resolvedStampPaths
         paths += resultStampPaths(result)
-        return paths.filter { path -> path.isNotBlank() }.toSet()
+        return paths.filter { path -> path.isNotBlank() }.map(::stampPath).toSet()
+    }
+
+    private fun stampPath(path: String): String {
+        val candidatePath =
+            if (WINDOWS_ABSOLUTE.matches(path)) {
+                path.replace('/', '\\')
+            } else {
+                path
+            }
+        val candidate = candidatePath.toPath()
+        val resolved =
+            if (candidate.isAbsolute) {
+                candidate.normalized()
+            } else {
+                stampBase.resolve(candidate).normalized()
+            }
+        return resolved.toString()
     }
 
     private fun sessionStampCandidates(key: InspectionCacheKey): Set<String> {
@@ -575,4 +604,5 @@ private fun stampOf(
     }
 
 private val MISSING_STAMP = StoredCacheStamp(size = -1L, mtime = -1L, present = false)
+private val WINDOWS_ABSOLUTE = Regex("^[A-Za-z]:[\\\\/].*")
 private const val ENTRY_MARKER: String = "cartouche-cache-treasuremap/1"

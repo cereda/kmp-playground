@@ -13,15 +13,18 @@ backend, ConTeXt product, component, and metadata support, and JVM and native
 executables. It uses Cartouche's own command, option, output, and diagnostic
 vocabulary rather than reproducing the `texdef` user interface.
 
-The `cartouche-cli` module is Kotlin Multiplatform and produces an executable
-named `cartouche` for JVM, Linux x64, Linux ARM64, macOS ARM64, and Windows
-x64. The JVM distribution requires Java 11 or newer. The command, request,
-execution, rendering, and presentation contracts
-live in `commonMain`; JVM entry, request-file, editor, and Windows stream
-adaptation details live in `jvmMain`; shared native entry, environment, and
-version details live in `nativeMain`, with POSIX file/stdin/editor/encoding
-implementations in `posixMain` and Windows file/stdin/editor/encoding
-implementations in `mingwMain`.
+The `cartouche-cli` module is Kotlin Multiplatform for the JVM, Linux x64,
+Linux ARM64, macOS ARM64, and Windows x64 and defines native distribution
+packaging for its native targets. CI produces the JVM distribution and native
+distribution ZIPs for Linux x64, Linux ARM64, and Windows x64, containing the
+`cartouche` executable (or `cartouche.exe`); macOS ARM64 is compiled and
+test-compiled as a Klib but is not packaged in CI. The JVM distribution
+requires Java 11 or newer. The command, request, execution, rendering, and
+presentation contracts live in `commonMain`; JVM entry, request-file, editor,
+and Windows stream adaptation details live in `jvmMain`; shared native entry,
+environment, and version details live in `nativeMain`, with POSIX
+file/stdin/editor/encoding implementations in `posixMain` and Windows
+file/stdin/editor/encoding implementations in `mingwMain`.
 
 The CLI uses the public `Cartouche` façade. The default backend remains the
 transitional `texdef` backend, and `--backend engine` selects Cartouche's
@@ -212,13 +215,15 @@ backend version marker, cache schema marker, and file stamps for session
 dependencies, resolved dependency/format/source paths supplied by the backend,
 and recovered source/origin files. Resolved paths let package and TeX-tree
 updates invalidate `meaning` and `value` answers even when the selected
-dependency is found through Kpathsea rather than in the working directory. A
-lookup opens the database
-read-only and treats missing, corrupt, mismatched, or stale entries as misses;
-writes claim the single-writer lock and degrade to uncached execution when the
-cache is unavailable or another process holds the claim; a failed open heals
-the cache directory once on write. Cache failures never turn a successful
-inspection into a failure.
+dependency is found through Kpathsea rather than in the working directory.
+Relative session candidates are anchored to the invocation working directory
+and stored as normalized absolute stamp paths, including Windows drive paths,
+so validation does not depend on the reading process's working directory. A
+lookup opens the database read-only and treats missing, corrupt, mismatched,
+or stale entries as misses; writes claim the single-writer lock and degrade to
+uncached execution when the cache is unavailable or another process holds the
+claim; a failed open heals the cache directory once on write. Cache failures
+never turn a successful inspection into a failure.
 
 The same root also holds a separate `probes` TreasureMap collection managed by
 `TreasureMapProbeCache`. For `--backend engine` plans, positive executable
@@ -230,9 +235,14 @@ Cached executable, tool, version, and resolved-path facts are revalidated for
 executable/tool identity and readability before reuse. Negative outcomes are
 never stored; lookups treat missing, stale, corrupt, or environment-mismatched
 entries as misses, and writes use the single-writer claim with graceful
-fallback and self-healing matching the inspection store. In-invocation query
-memoization is independent of this persistent cache and is always scoped to one
-invocation.
+fallback and self-healing matching the inspection store. For the engine
+backend, cold probe-cache preparation and queued probe writes start in the
+background on the first store; reads while preparation is in flight miss, the
+invocation flushes preparation and queued writes before returning or reporting
+a failure, and the executor closes the background scope at invocation end. Late
+stores after close are written synchronously instead of being dropped.
+In-invocation query memoization is independent of this persistent cache and is
+always scoped to one invocation.
 
 ## Common inspection flags
 
@@ -829,16 +839,22 @@ are ignored.
 
 When both standard input and standard output are attached to interactive
 terminals, the REPL prints a short banner and uses an in-memory line editor for
-the `cartouche> ` prompt. Left and right arrows and Home/End move the cursor;
+the `cartouche> ` prompt. The editor measures display columns for Unicode
+grapheme clusters, keeping wide, combining, emoji, flag, and joined sequences
+intact through wrapping, cursor movement, insertion, deletion, transpose, and
+word operations. Left and right arrows and Home/End move the cursor;
 Backspace, Delete, and the common control-key editing commands modify the
 current line; Up and Down walk up to the last 100 submitted non-empty lines,
 preserving the current draft and suppressing consecutive duplicates. History
 is kept only for the current REPL process and is never persisted, and Tab
-completion is not provided. The REPL recognizes `help` and `?` as root help,
-`help COMMAND` or `? COMMAND` as command help, and prints concise usage errors
-with the `cartouche` program prefix removed where applicable. Input lines are
-rendered by the interactive editor and are never echoed by the headless line
-reader.
+completion is not provided. Native POSIX terminals save and restore the
+complete `termios` state, including `VMIN` and `VTIME`; native Windows consoles
+save and restore input and output modes and enable virtual-terminal input and
+output processing, falling back to the plain line reader when raw mode is
+unavailable. The REPL recognizes `help` and `?` as root help, `help COMMAND`
+or `? COMMAND` as command help, and prints concise usage errors with the
+`cartouche` program prefix removed where applicable. Input lines are rendered
+by the interactive editor and are never echoed by the headless line reader.
 
 When either standard input or standard output is not a terminal, including
 piped, redirected, and scripted sessions, no banner, prompt, help translation,

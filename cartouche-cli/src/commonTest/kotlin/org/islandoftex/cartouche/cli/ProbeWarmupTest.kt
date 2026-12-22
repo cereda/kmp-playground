@@ -67,6 +67,39 @@ class ProbeWarmupTest {
     }
 
     @Test
+    fun `close drains queued stores and writes later stores synchronously`() {
+        val delegate = RecordingProbeCache()
+        val cache = WarmingProbeCache(delegate) { true }
+        val environment = mapOf("PATH" to "/bin")
+
+        cache.store("queued", "one", listOf("/a"), environment)
+        cache.close()
+        cache.store("late", "two", listOf("/b"), environment)
+        cache.close()
+        cache.flush()
+
+        assertEquals(
+            listOf(
+                StoredCall("queued", "one", listOf("/a"), environment),
+                StoredCall("late", "two", listOf("/b"), environment),
+            ),
+            delegate.stores,
+        )
+    }
+
+    @Test
+    fun `loads after close delegate directly`() {
+        val delegate = RecordingProbeCache()
+        val cache = WarmingProbeCache(delegate) { true }
+        cache.store("key", "value", listOf("/a"), emptyMap())
+        cache.close()
+
+        assertNull(cache.load("again", mapOf("PATH" to "/bin")))
+
+        assertEquals(listOf("again" to mapOf("PATH" to "/bin")), delegate.loads)
+    }
+
+    @Test
     fun `blank keys and values neither start preparation nor store`() {
         val delegate = RecordingProbeCache()
         var prepared = 0

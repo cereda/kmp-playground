@@ -10,7 +10,8 @@ import org.islandoftex.cartouche.QueryResult
 internal class LazyInspectionExecutor(
     private val factory: () -> InspectionExecutor,
 ) : InspectionExecutor {
-    private val delegate: InspectionExecutor by lazy(LazyThreadSafetyMode.NONE) { factory() }
+    private var created: InspectionExecutor? = null
+    private val delegate: InspectionExecutor by lazy(LazyThreadSafetyMode.NONE) { factory().also { created = it } }
 
     override fun ensureAvailable(backend: BackendChoice) = delegate.ensureAvailable(backend)
 
@@ -22,6 +23,10 @@ internal class LazyInspectionExecutor(
     ): List<QueryReport> = delegate.executeAll(requests, jobs)
 
     override fun capabilities(backend: BackendChoice): BackendCapabilities = delegate.capabilities(backend)
+
+    override fun shutdown() {
+        created?.shutdown()
+    }
 }
 
 /** Lazily creates a presentation on the first human-facing render or progress call. */
