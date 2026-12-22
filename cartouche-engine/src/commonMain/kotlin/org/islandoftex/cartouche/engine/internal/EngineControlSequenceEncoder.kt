@@ -9,7 +9,9 @@ internal data class EngineEncodedControlSequence(
     val meaningMacro: String,
     /** The unique macro that expands to the sequence's value. */
     val valueMacro: String,
-    /** The generated source that defines the three macros safely. */
+    /** The unique macro that expands to the sequence's string spelling when requested. */
+    val expectedMacro: String?,
+    /** The generated source that defines the request macros safely. */
     val source: String,
 )
 
@@ -24,6 +26,7 @@ private data class EngineEncodingMacros(
     val name: String,
     val meaning: String,
     val value: String,
+    val expected: String,
     val restore: String,
 )
 
@@ -66,6 +69,7 @@ internal object EngineControlSequenceEncoder {
     fun encode(
         name: String,
         identifier: String,
+        includeExpectedString: Boolean = false,
     ): EngineEncodedControlSequence {
         require(supports(name)) { "The control-sequence name is not portable TeX source." }
         require(identifier.isNotEmpty()) { "The protocol identifier cannot be empty." }
@@ -76,6 +80,7 @@ internal object EngineControlSequenceEncoder {
                 name = "\\cartouchename$macroIdentifier",
                 meaning = "\\cartouchemeaning$macroIdentifier",
                 value = "\\cartouchevalue$macroIdentifier",
+                expected = "\\cartoucheexpected$macroIdentifier",
                 restore = "\\cartoucherestore$macroIdentifier",
             )
         val parts =
@@ -89,7 +94,8 @@ internal object EngineControlSequenceEncoder {
             nameMacro = macros.name,
             meaningMacro = macros.meaning,
             valueMacro = macros.value,
-            source = encodedSource(parts),
+            expectedMacro = macros.expected.takeIf { includeExpectedString },
+            source = encodedSource(parts, name, includeExpectedString),
         )
     }
 
@@ -154,7 +160,11 @@ internal object EngineControlSequenceEncoder {
             "\\expandafter\\the\\csname $name\\endcsname"
         }
 
-    private fun encodedSource(parts: EngineEncodingParts): String =
+    private fun encodedSource(
+        parts: EngineEncodingParts,
+        name: String,
+        includeExpectedString: Boolean,
+    ): String =
         buildString {
             parts.characters.forEachIndexed { index, character ->
                 appendLine(
@@ -170,6 +180,12 @@ internal object EngineControlSequenceEncoder {
             appendLine("\\def${parts.macros.name}{${parts.bodies.name}}")
             appendLine("\\def${parts.macros.meaning}{${parts.bodies.meaning}}")
             appendLine("\\def${parts.macros.value}{${parts.bodies.value}}")
+            if (includeExpectedString) {
+                appendLine(
+                    "\\edef${parts.macros.expected}" +
+                        "{\\expandafter\\string\\csname $name\\endcsname}",
+                )
+            }
             appendLine("\\def${parts.macros.restore}{")
             parts.characters.forEachIndexed { index, character ->
                 appendLine(

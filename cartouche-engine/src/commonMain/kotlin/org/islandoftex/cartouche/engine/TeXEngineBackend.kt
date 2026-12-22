@@ -295,12 +295,12 @@ public class TeXEngineBackend internal constructor(
     override fun isAvailable(): Boolean = inspectionRunner.isAvailable()
 
     /**
-     * Reports this backend's machine-readable capabilities.
+     * Supplies resolved dependency, format, and source paths already known to
+     * this backend for cache invalidation without launching new work.
      *
-     * @return the backend's capabilities.
-     * @throws ProcessUnavailableException when the backend command cannot be
-     *   launched.
-     * @throws ProcessException when the process boundary itself fails.
+     * @param session the complete inspection session.
+     * @param query the query whose cached answer is being stored.
+     * @return resolved host paths to stamp, or an empty list when unavailable.
      */
     override fun resolvedStampPaths(
         session: InspectionSession,
@@ -336,6 +336,14 @@ public class TeXEngineBackend internal constructor(
             }
         }.distinct()
 
+    /**
+     * Reports this backend's machine-readable capabilities.
+     *
+     * @return the backend's capabilities.
+     * @throws ProcessUnavailableException when the backend command cannot be
+     *   launched.
+     * @throws ProcessException when the process boundary itself fails.
+     */
     override fun capabilities(): BackendCapabilities =
         BackendCapabilities(
             backendName = name,

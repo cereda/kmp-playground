@@ -24,6 +24,8 @@ internal class EngineControlSequenceQueries(
     private val fileSystem: EngineFileSystem,
     private val probeCache: EngineProbeCache? = null,
 ) {
+    private val combinedValueQueries = EngineCombinedValueQueries(runner)
+
     /** Executes one meaning, value, origin, source, or inspection query. */
     fun execute(
         session: InspectionSession,
@@ -76,22 +78,7 @@ internal class EngineControlSequenceQueries(
             }
 
             is EngineQueryPreparation.Ready -> {
-                val outcome =
-                    meaningOutcome(
-                        session = session,
-                        query = Query.Meaning(query.controlSequence),
-                        resolution = preparation.resolution,
-                        failureQuery = query,
-                    )
-                when (outcome) {
-                    is EngineInspectionOutcome.Failure -> {
-                        outcome.failure
-                    }
-
-                    is EngineInspectionOutcome.Success -> {
-                        valueFromMeaning(session, query, preparation.resolution, outcome.value)
-                    }
-                }
+                combinedValueQueries.value(session, query, preparation.resolution)
             }
         }
 
@@ -157,7 +144,12 @@ internal class EngineControlSequenceQueries(
             is EngineQueryPreparation.Ready -> {
                 when (meaningResult) {
                     is QueryResult.Meaning -> {
-                        valueFromMeaning(session, query, preparation.resolution, meaningResult.text)
+                        combinedValueQueries.valueFromMeaning(
+                            session,
+                            query,
+                            preparation.resolution,
+                            meaningResult.text,
+                        )
                     }
 
                     is QueryResult.Failure -> {
@@ -362,67 +354,6 @@ internal class EngineControlSequenceQueries(
 
             else -> {
                 malformedFact()
-            }
-        }
-
-    private fun valueFromMeaning(
-        session: InspectionSession,
-        query: Query.Value,
-        resolution: EngineAssetResolution,
-        meaning: String,
-    ): QueryResult =
-        when {
-            meaning == UNDEFINED_MEANING -> {
-                undefinedFailure(query)
-            }
-
-            !EngineValueClassifier.supports(meaning) -> {
-                runner.failure(
-                    query,
-                    InspectionFailureKind.NOT_FOUND,
-                    NO_VALUE_MESSAGE,
-                    null,
-                )
-            }
-
-            else -> {
-                val outcome =
-                    runner.inspect(
-                        target =
-                            EngineInspectionTarget(
-                                session = session,
-                                query = query,
-                                resolution = resolution,
-                            ),
-                    ) { parsed, execution ->
-                        val missingNumber =
-                            parsed.missingAssets.isEmpty() &&
-                                parsed.compileError?.contains("Missing number") == true
-                        if (missingNumber) {
-                            EngineInspectionOutcome.Failure(
-                                runner.failure(
-                                    query,
-                                    InspectionFailureKind.NOT_FOUND,
-                                    NO_VALUE_MESSAGE,
-                                    parsed.exitCode,
-                                ),
-                            )
-                        } else {
-                            val failure =
-                                runner.failureFromParsed(query, parsed, resolution, execution.document)
-                            if (failure != null) {
-                                EngineInspectionOutcome.Failure(failure)
-                            } else {
-                                val value = parsed.value
-                                if (value == null) {
-                                    EngineInspectionOutcome.Failure(runner.malformedFailure(query))
-                                } else {
-                                    EngineInspectionOutcome.Success(QueryResult.Value(query, value))
-                                }
-                            }
-                        }
-                    }
-                outcome.queryResult()
             }
         }
 
@@ -650,12 +581,6 @@ internal class EngineControlSequenceQueries(
             FactResult.Unsupported(diagnostic.message)
         } else {
             FactResult.Failure(diagnostic)
-        }
-
-    private fun <T : QueryResult> EngineInspectionOutcome<T>.queryResult(): QueryResult =
-        when (this) {
-            is EngineInspectionOutcome.Success -> value
-            is EngineInspectionOutcome.Failure -> failure
         }
 
     private companion object {

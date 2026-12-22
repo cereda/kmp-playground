@@ -623,8 +623,11 @@ class EngineOutputParserTest {
                     standardError = standardError,
                 ),
             protocol = protocol,
-            expectedAssetMarkers = expectedAssetMarkers,
-            expectedCatalogMeanings = expectedCatalogMeanings,
+            options =
+                EngineParseOptions(
+                    expectedAssetMarkers = expectedAssetMarkers,
+                    expectedCatalogMeanings = expectedCatalogMeanings,
+                ),
         )
 
     private fun query(kind: QueryKind): Query<*> =

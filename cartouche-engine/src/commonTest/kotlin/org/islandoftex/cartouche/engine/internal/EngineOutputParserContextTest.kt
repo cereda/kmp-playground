@@ -104,8 +104,7 @@ class EngineOutputParserContextTest {
                         standardError = "",
                     ),
                 protocol = protocol,
-                expectedAssetMarkers = emptyList(),
-                expectedCatalogMeanings = listOf("section"),
+                options = EngineParseOptions(expectedCatalogMeanings = listOf("section")),
             )
 
         assertEquals(mapOf("section" to "macro:->body"), result.catalogMeanings)
@@ -248,7 +247,6 @@ class EngineOutputParserContextTest {
                         standardError = "",
                     ),
                 protocol = protocol,
-                expectedAssetMarkers = emptyList(),
             )
 
         assertContains(result.compileError.orEmpty(), "Undefined control sequence")
@@ -270,8 +268,7 @@ class EngineOutputParserContextTest {
                     standardError = "",
                 ),
             protocol = protocol,
-            expectedAssetMarkers = emptyList(),
-            expectedCatalogMeanings = expectedNames,
+            options = EngineParseOptions(expectedCatalogMeanings = expectedNames),
         )
 
     private fun parse(
@@ -288,6 +285,5 @@ class EngineOutputParserContextTest {
                     standardError = "",
                 ),
             protocol = protocol,
-            expectedAssetMarkers = emptyList(),
         )
 }

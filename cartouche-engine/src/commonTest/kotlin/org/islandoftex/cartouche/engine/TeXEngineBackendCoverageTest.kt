@@ -225,9 +225,10 @@ class TeXEngineBackendCoverageTest {
     }
 
     @Test
-    fun `a failed second value document is a tool error`() {
+    fun `a failed fallback value document is a tool error`() {
         val fixture = fixture()
         fixture.runner.meaningText = "\\dimen124"
+        fixture.runner.omitCombinedValueFrame = true
         fixture.runner.onEngineCall = {
             fixture.fileSystem.writesSucceed = false
         }
@@ -241,6 +242,26 @@ class TeXEngineBackendCoverageTest {
 
         val failure = assertIs<QueryResult.Failure>(result)
         assertEquals(InspectionFailureKind.TOOL_ERROR, failure.diagnostic.kind)
+    }
+
+    @Test
+    fun `a supported value outside the combined guard falls back to a value document`() {
+        val fixture = fixture()
+        fixture.runner.meaningText = "constant dimension 12.0pt"
+        fixture.runner.valueText = "12.0pt"
+        fixture.runner.omitCombinedValueFrame = true
+        val query = query("textwidth", QueryKind.VALUE)
+
+        val result =
+            fixture.backend.execute(
+                session(TeXTarget.LaTeX()),
+                query,
+            )
+
+        assertEquals("12.0pt", assertIs<QueryResult.Value>(result).text)
+        assertEquals(2, fixture.runner.documents.size)
+        assertEquals(1, fixture.runner.documents.count { document -> "MEANING-BEGIN@@" in document })
+        assertEquals(2, fixture.runner.documents.count { document -> "VALUE-BEGIN@@" in document })
     }
 
     @Test

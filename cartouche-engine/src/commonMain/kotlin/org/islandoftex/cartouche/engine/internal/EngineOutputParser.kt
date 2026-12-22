@@ -23,6 +23,13 @@ internal data class EngineParsedOutput(
     val exitCode: Int,
 )
 
+/** Optional expectations applied while parsing one engine output. */
+internal data class EngineParseOptions(
+    val expectedAssetMarkers: List<String> = emptyList(),
+    val expectedCatalogMeanings: List<String>? = null,
+    val valueMode: EngineValueMode = EngineValueMode.VALUE_ONLY,
+)
+
 /** Parses the versioned markers emitted by a generated TeX document. */
 internal object EngineOutputParser {
     /** Parses one process result against one query's protocol session. */
@@ -30,54 +37,39 @@ internal object EngineOutputParser {
         query: Query<*>,
         result: ProcessResult,
         protocol: EngineProtocolSession,
-        expectedAssetMarkers: List<String>,
-        expectedCatalogMeanings: List<String>? = null,
+        options: EngineParseOptions = EngineParseOptions(),
     ): EngineParsedOutput {
         val lines = result.standardOutput.lines().map { line -> protocolLine(line, protocol) }
         val malformed = mutableListOf<String>()
-
-        val frames =
-            readExpectedFrames(
-                query,
-                lines,
-                protocol,
-                malformed,
-                expectedCatalogMeanings,
-            )
-
-        val missingAssets = expectedAssetMarkers.filter { marker -> lines.any { marker in it } }
+        val frames = readExpectedFrames(query, lines, protocol, malformed, options)
+        val missingAssets = options.expectedAssetMarkers.filter { marker -> lines.any { marker in it } }
         val completion = readCompletion(lines, protocol, malformed)
         validateKnownFrames(
             EngineFrameExpectation(
                 query = query,
                 protocol = protocol,
-                expectedAssetMarkers = expectedAssetMarkers,
-                expectedCatalogMeanings = expectedCatalogMeanings,
+                expectedAssetMarkers = options.expectedAssetMarkers,
+                expectedCatalogMeanings = options.expectedCatalogMeanings,
+                valueMode = options.valueMode,
             ),
             lines,
             malformed,
         )
-
-        val compileError = compileError(result)
-        val missingFiles = compileError?.let(::missingFiles).orEmpty()
-        val toolError =
-            if (result.exitCode != 0 && compileError == null) {
-                toolError(result)
-            } else {
-                null
-            }
-
-        if (!completion.completed && hasNoFailure(malformed, compileError, toolError)) {
+        val diagnostics = processDiagnostics(result)
+        if (
+            !completion.completed &&
+            hasNoFailure(malformed, diagnostics.compileError, diagnostics.toolError)
+        ) {
             malformed += "The protocol completion marker was absent."
         }
         val answerAbsent =
             answerAbsent(
                 query = query,
                 frames = frames,
-                expectedCatalogMeanings = expectedCatalogMeanings,
-                hasNoFailure = hasNoFailure(malformed, compileError, toolError),
+                expectedCatalogMeanings = options.expectedCatalogMeanings,
+                hasNoFailure = hasNoFailure(malformed, diagnostics.compileError, diagnostics.toolError),
+                valueMode = options.valueMode,
             )
-
         return EngineParsedOutput(
             meaning = frames.meaning.value,
             value = frames.value.value,
@@ -86,13 +78,28 @@ internal object EngineOutputParser {
             loadedSourceFiles = contextLoadedSourceFiles(result.standardOutput),
             catalogMeanings = frames.catalog.toMap(),
             missingAssets = missingAssets,
-            missingFiles = missingFiles,
+            missingFiles = diagnostics.missingFiles,
             completed = completion.completed,
-            compileError = compileError,
-            toolError = toolError,
+            compileError = diagnostics.compileError,
+            toolError = diagnostics.toolError,
             malformed = malformed.firstOrNull(),
             answerAbsent = answerAbsent,
             exitCode = result.exitCode,
+        )
+    }
+
+    private fun processDiagnostics(result: ProcessResult): ProcessDiagnostics {
+        val compileError = compileError(result)
+        val toolError =
+            if (result.exitCode != 0 && compileError == null) {
+                toolError(result)
+            } else {
+                null
+            }
+        return ProcessDiagnostics(
+            compileError = compileError,
+            missingFiles = compileError?.let(::missingFiles).orEmpty(),
+            toolError = toolError,
         )
     }
 
@@ -101,15 +108,25 @@ internal object EngineOutputParser {
         frames: ExpectedFrames,
         expectedCatalogMeanings: List<String>?,
         hasNoFailure: Boolean,
+        valueMode: EngineValueMode,
     ): Boolean {
-        if (query.kind == QueryKind.DEFINITION_CATALOG && expectedCatalogMeanings == null) {
-            return false
-        }
         val expectedFrame = if (frames.value.value != null) frames.value else frames.meaning
-        return if (expectedCatalogMeanings != null) {
-            frames.catalog.size < expectedCatalogMeanings.size && hasNoFailure
-        } else {
-            expectedFrame.value == null && hasNoFailure
+        return when {
+            query.kind == QueryKind.DEFINITION_CATALOG && expectedCatalogMeanings == null -> {
+                false
+            }
+
+            query.kind == QueryKind.VALUE && valueMode == EngineValueMode.COMBINED -> {
+                frames.meaning.value == null && hasNoFailure
+            }
+
+            expectedCatalogMeanings != null -> {
+                frames.catalog.size < expectedCatalogMeanings.size && hasNoFailure
+            }
+
+            else -> {
+                expectedFrame.value == null && hasNoFailure
+            }
         }
     }
 
@@ -130,10 +147,10 @@ internal object EngineOutputParser {
         lines: List<String>,
         protocol: EngineProtocolSession,
         malformed: MutableList<String>,
-        expectedCatalogMeanings: List<String>?,
+        options: EngineParseOptions,
     ): ExpectedFrames =
         when {
-            expectedCatalogMeanings != null -> {
+            options.expectedCatalogMeanings != null -> {
                 ExpectedFrames(
                     meaning = FrameRead.absent(),
                     value = FrameRead.absent(),
@@ -142,7 +159,7 @@ internal object EngineOutputParser {
                         readCatalogFrames(
                             lines,
                             protocol,
-                            expectedCatalogMeanings,
+                            options.expectedCatalogMeanings,
                             malformed,
                         ),
                 )
@@ -158,7 +175,7 @@ internal object EngineOutputParser {
             }
 
             else -> {
-                readControlSequenceFrames(query, lines, protocol, malformed)
+                readControlSequenceFrames(query, lines, protocol, malformed, options.valueMode)
             }
         }
 
@@ -167,19 +184,33 @@ internal object EngineOutputParser {
         lines: List<String>,
         protocol: EngineProtocolSession,
         malformed: MutableList<String>,
+        valueMode: EngineValueMode,
     ): ExpectedFrames {
         val meaning =
-            if (query.kind == QueryKind.VALUE) {
-                FrameRead.absent()
-            } else {
-                readFrame(lines, meaningFrame(protocol), malformed)
+            when {
+                query.kind == QueryKind.VALUE && valueMode == EngineValueMode.VALUE_ONLY -> {
+                    FrameRead.absent()
+                }
+
+                else -> {
+                    readFrame(lines, meaningFrame(protocol), malformed)
+                }
             }
         val value =
-            if (query.kind == QueryKind.VALUE) {
-                readFrame(lines, valueFrame(protocol), malformed)
-            } else {
-                FrameRead.absent()
+            when {
+                query.kind == QueryKind.VALUE -> {
+                    readFrame(lines, valueFrame(protocol), malformed)
+                }
+
+                else -> {
+                    FrameRead.absent()
+                }
             }
+        if (query.kind == QueryKind.VALUE && valueMode == EngineValueMode.COMBINED) {
+            if (meaning.value == null && value.value != null) {
+                malformed += "The value answer appeared without its meaning answer."
+            }
+        }
         val origin =
             if (query.kind == QueryKind.ORIGIN || query.kind == QueryKind.SOURCE) {
                 readFrame(lines, originFrame(protocol), malformed)
@@ -468,6 +499,11 @@ internal object EngineOutputParser {
             payloadFrames += protocol.catalogMeaningPayload
         } else if (expectation.query.kind != QueryKind.DEFINITION_CATALOG) {
             if (expectation.query.kind == QueryKind.VALUE) {
+                if (expectation.valueMode == EngineValueMode.COMBINED) {
+                    exactFrames += protocol.meaningBegin
+                    exactFrames += protocol.meaningEnd
+                    payloadFrames += protocol.meaningPayload
+                }
                 exactFrames += protocol.valueBegin
                 exactFrames += protocol.valueEnd
                 payloadFrames += protocol.valuePayload
@@ -598,6 +634,12 @@ internal object EngineOutputParser {
             description = "format provenance log",
         )
 
+    private data class ProcessDiagnostics(
+        val compileError: String?,
+        val missingFiles: List<String>,
+        val toolError: String?,
+    )
+
     private data class ProtocolCompletion(
         val completed: Boolean,
     )
@@ -622,6 +664,7 @@ internal object EngineOutputParser {
         val protocol: EngineProtocolSession,
         val expectedAssetMarkers: List<String>,
         val expectedCatalogMeanings: List<String>?,
+        val valueMode: EngineValueMode,
     )
 
     private data class ProtocolFrameIndexes(

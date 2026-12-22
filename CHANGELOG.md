@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+* Direct `Query.Value` engine inspections now use one combined document that emits the meaning frame, guards value expansion with a TeX-side classifier for scalar parameters, numeric registers, and character definitions, and emits the value frame only when the guard confirms safety. Supported meanings outside the guard, including constant dimensions and aliases to scalar parameters, keep a focused value-document fallback; `Query.Inspect`, protocol validation, failure kinds, cache keys, and public surfaces are unchanged.
+
+## [0.21.0] - 2026-12-21
+
 ### Added
 
 * Optional `InspectionBackend.resolvedStampPaths` handoff so backends can supply resolved host paths for cache invalidation without changing query answers.
@@ -314,7 +320,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 * Initial unified `InspectionSession` -> `Query` -> `QueryResult` API with target-scoped DSL, Plain TeX and LaTeX support, the transitional `texdef` backend, and the first-party TeX-engine backend.
 
-[Unreleased]: https://gitlab.com/islandoftex/libraries/cartouche/compare/v0.20.0...main
+[Unreleased]: https://gitlab.com/islandoftex/libraries/cartouche/compare/v0.21.0...main
+[0.21.0]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.21.0
 [0.20.0]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.20.0
 [0.19.0]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.19.0
 [0.18.1]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.18.1

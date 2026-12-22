@@ -37,7 +37,6 @@ class EngineInternalCoverageTest {
                     query = Query.Meaning(ControlSequence("section")),
                     result = ProcessResult(0, (frame + protocol.done).joinToString("\n"), ""),
                     protocol = protocol,
-                    expectedAssetMarkers = emptyList(),
                 )
 
             assertNotNull(result.malformed)

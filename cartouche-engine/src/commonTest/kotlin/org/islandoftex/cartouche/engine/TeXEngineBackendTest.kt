@@ -743,7 +743,7 @@ class TeXEngineBackendTest {
     }
 
     @Test
-    fun `a register value is returned after its meaning is classified`() {
+    fun `a register value is returned from one combined document`() {
         val fixture = fixture()
         fixture.runner.meaningText = "\\dimen124"
         fixture.runner.valueText = "345.0pt"
@@ -753,12 +753,15 @@ class TeXEngineBackendTest {
 
         assertEquals("345.0pt", assertIs<QueryResult.Value>(result, result.toString()).text)
         assertEquals(
-            2,
+            1,
             fixture.runner.commands.count {
                 it.executable?.endsWith("pdftex") == true &&
                     it.arguments.any { argument -> argument.startsWith("-jobname=") }
             },
         )
+        assertEquals(1, fixture.runner.documents.size)
+        assertEquals(1, fixture.runner.documents.count { document -> "MEANING-BEGIN@@" in document })
+        assertEquals(1, fixture.runner.documents.count { document -> "VALUE-BEGIN@@" in document })
     }
 
     @Test
@@ -1065,7 +1068,7 @@ class TeXEngineBackendTest {
     }
 
     @Test
-    fun `backend value and meaning still use separate documents with cached probes`() {
+    fun `backend value and meaning use focused documents with cached probes`() {
         val fixture = fixture()
         fixture.runner.meaningText = "\\dimen124"
         fixture.runner.valueText = "345.0pt"
@@ -1075,7 +1078,9 @@ class TeXEngineBackendTest {
         assertIs<QueryResult.Value>(fixture.backend.execute(session, query("noindent", QueryKind.VALUE)))
 
         assertEquals(2, fixture.runner.commands.count { command -> command.arguments == listOf("--version") })
-        assertEquals(3, fixture.runner.documents.size)
+        assertEquals(2, fixture.runner.documents.size)
+        assertEquals(2, fixture.runner.documents.count { document -> "MEANING-BEGIN@@" in document })
+        assertEquals(1, fixture.runner.documents.count { document -> "VALUE-BEGIN@@" in document })
     }
 
     @Test

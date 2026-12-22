@@ -1013,10 +1013,14 @@ accepted only from standard output; standard error remains a diagnostic
 channel.
 
 Meaning and source-location requests use `\meaning`; an undefined control
-sequence has the successful meaning `undefined`. A value request first asks
-for the meaning, classifies expandable TeX values, and then asks `\the` for
-the value in a second focused document. A completed protocol with no answer
-is `NOT_FOUND`; a broken protocol is `MALFORMED_OUTPUT`.
+sequence has the successful meaning `undefined`. A direct value request uses
+one combined document that emits the meaning frame, runs a TeX-side guard for
+the supported internal shapes, and emits the `\the` value frame only when the
+guard confirms that expansion is safe. If the host classifier accepts a
+meaning that the guard did not confirm, a focused value document remains as a
+fallback. A completed protocol with no answer is `NOT_FOUND`; a broken
+protocol is `MALFORMED_OUTPUT`, including a combined value frame without its
+meaning frame.
 
 The value classifier admits scalar internal quantities such as `\textwidth`,
 `\parskip`, and `\interlinepenalty`; numeric `count`, `dimen`, `skip`, and
@@ -1108,12 +1112,14 @@ versioned protocol. Neither backend-specific representation escapes through
 the public result.
 
 The transitional batch implementation runs one external process per query.
-The engine backend keeps one request per generated document as well; a value
-inspection uses two focused documents so that meaning classification and
-value expansion cannot be confused. An `Inspect` query reuses its meaning
-answer when classifying the value and shares one origin/source discovery
-execution; each independent query still receives its own generated document
-and probe sequence.
+The engine backend keeps one request per generated document as well. A direct
+`Query.Value` inspection uses one combined document whose TeX-side guard
+controls the conditional value frame, falling back to a focused value
+document only when the host classifier accepts a meaning outside that guard.
+An `Inspect` query reuses its meaning answer when classifying the value in a
+focused value document and shares one origin/source discovery execution; each
+independent query still receives its own generated document and probe
+sequence.
 
 ## Testing strategy
 
@@ -1347,10 +1353,12 @@ and validation outcomes avoid unused initialization. The CLI additionally
 memoizes exact `(backend, complete session, exact query)` answers within one
 invocation, sharing in-flight work and reusing only deterministic successful or
 `NOT_FOUND` results; process exceptions and non-deterministic failures are never
-cached. An `Inspect` query reuses its meaning result for value classification
-and shares one origin/source discovery execution. Every independent query still
-receives its own generated TeX document and probe sequence, preserving TeX
-state isolation and value-query separation.
+cached. Direct `Query.Value` runs one combined document for guarded value
+answers and falls back to a focused value document only for supported meanings
+outside the TeX-side guard. An `Inspect` query reuses its meaning result for
+value classification and shares one origin/source discovery execution. Every
+independent query still receives its own generated TeX document and probe
+sequence, preserving TeX state isolation and value-query failure attribution.
 
 The CLI resolves `--color`, `--progress`, `--animation`, `--unicode`, `--wrap`,
 `--no-wrap-marker`, and `--output` independently. Mordant terminal detection drives the `auto`

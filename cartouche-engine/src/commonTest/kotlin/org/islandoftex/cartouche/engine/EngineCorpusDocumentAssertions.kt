@@ -23,17 +23,17 @@ internal class EngineCorpusDocumentAssertions {
         case: EngineCorpusCase,
         runner: FakeEngineRunner,
     ) {
-        val expectedCount = expectedEngineCallCount(case)
+        val expectedCount = EXPECTED_ENGINE_CALL_COUNT
         val calls = engineCalls(runner)
         assertEquals(expectedCount, runner.documents.size, "${case.id}: wrong engine-call count.")
         assertEquals(expectedCount, calls.size, "${case.id}: wrong engine-command count.")
-        calls.zip(runner.documents).forEachIndexed { index, (command, document) ->
+        val combinedValue = case.query.kind == QueryKind.VALUE
+        calls.zip(runner.documents).forEach { (command, document) ->
             val identifier = commandIdentifier(command)
             assertEquals(identifier, protocolIdentifier(document), "${case.id}: wrong protocol identifier.")
             assertEncodedRequest(case, identifier, document)
-            val valuePhase = index == 1
-            assertProbe(case, valuePhase, identifier, document)
-            assertPlanFragments(case, document, valuePhase)
+            assertProbe(case, combinedValue, identifier, document)
+            assertPlanFragments(case, document, combinedValue)
         }
     }
 
@@ -89,42 +89,57 @@ internal class EngineCorpusDocumentAssertions {
 
     private fun assertProbe(
         case: EngineCorpusCase,
-        valuePhase: Boolean,
+        combinedValue: Boolean,
         identifier: String,
         document: String,
     ) {
         val protocol = "@@CARTOUCHE-PROTOCOL/1:$identifier:"
         val macroIdentifier = EngineControlSequenceEncoder.alphabeticIdentifier(identifier)
-        val expectedPayload =
-            if (valuePhase) {
-                "\\immediate\\write16{${protocol}VALUE-PAYLOAD@@\\cartouchevalue$macroIdentifier}"
-            } else {
-                "\\immediate\\write16{${protocol}MEANING-PAYLOAD@@\\cartouchemeaning$macroIdentifier}"
-            }
-        assertTrue(expectedPayload in document, "${case.id}: wrong probe payload.")
+        val expectedMeaningPayload =
+            "\\immediate\\write16{${protocol}MEANING-PAYLOAD@@\\cartouchemeaning$macroIdentifier}"
+        val expectedValuePayload =
+            "\\immediate\\write16{${protocol}VALUE-PAYLOAD@@\\cartouchevalue$macroIdentifier}"
+        assertTrue(expectedMeaningPayload in document, "${case.id}: wrong meaning probe payload.")
         assertEquals(
-            if (valuePhase) 0 else 1,
+            1,
             document.lines().count { line -> "MEANING-PAYLOAD@@" in line },
             "${case.id}: wrong meaning-payload count.",
         )
-        assertEquals(
-            if (valuePhase) 1 else 0,
-            document.lines().count { line -> "VALUE-PAYLOAD@@" in line },
-            "${case.id}: wrong value-payload count.",
-        )
+        if (combinedValue) {
+            assertTrue(expectedValuePayload in document, "${case.id}: wrong value probe payload.")
+            assertEquals(
+                1,
+                document.lines().count { line -> "VALUE-PAYLOAD@@" in line },
+                "${case.id}: wrong value-payload count.",
+            )
+        } else {
+            assertEquals(
+                0,
+                document.lines().count { line -> "VALUE-PAYLOAD@@" in line },
+                "${case.id}: wrong value-payload count.",
+            )
+        }
     }
 
     private fun assertPlanFragments(
         case: EngineCorpusCase,
         document: String,
-        valuePhase: Boolean,
+        combinedValue: Boolean,
     ) {
         val lines = document.lines()
-        val payloadMarker = if (valuePhase) "VALUE-PAYLOAD@@" else "MEANING-PAYLOAD@@"
-        val payloadIndex = lines.indexOfFirst { line -> payloadMarker in line }
+        val payloadIndex = lines.indexOfFirst { line -> "MEANING-PAYLOAD@@" in line }
         assertTrue(payloadIndex >= 1, "${case.id}: the generated document has no probe.")
         val probeStart = payloadIndex - 1
-        val probeEnd = payloadIndex + 1
+        val probeEnd =
+            if (combinedValue) {
+                val valueEndIndex = lines.indexOfFirst { line -> "VALUE-END@@" in line }
+                assertTrue(valueEndIndex > payloadIndex, "${case.id}: missing combined value frame.")
+                assertEquals("\\fi", lines.getOrNull(valueEndIndex + 1)?.trim(), case.id)
+                assertEquals("}", lines.getOrNull(valueEndIndex + 2)?.trim(), case.id)
+                valueEndIndex + 2
+            } else {
+                payloadIndex + 1
+            }
         assertTrue(probeEnd < lines.size, "${case.id}: the generated document has an incomplete probe.")
         val (otherCode, prefix, suffix) = expectedContexts(case)
         assertBlock(lines, prefix, probeStart, case.id)
@@ -340,7 +355,7 @@ internal class EngineCorpusDocumentAssertions {
         runner: FakeEngineRunner,
     ) {
         val calls = engineCalls(runner)
-        val expectedCount = expectedEngineCallCount(case)
+        val expectedCount = EXPECTED_ENGINE_CALL_COUNT
         assertEquals(expectedCount, calls.size, "${case.id}: wrong engine command count.")
         calls.forEach { command ->
             assertEquals("/bin/${case.target.engine.executableName()}", command.executable, case.id)
@@ -434,9 +449,6 @@ internal class EngineCorpusDocumentAssertions {
         return "$command$options{${dependency.name}}"
     }
 
-    private fun expectedEngineCallCount(case: EngineCorpusCase): Int =
-        if (case.query.kind == QueryKind.VALUE && case.value != null) 2 else 1
-
     private fun formatArgument(target: TeXTarget): String =
         when (target) {
             is TeXTarget.Plain -> plainFormatArgument(target.engine)
@@ -503,6 +515,7 @@ internal class EngineCorpusDocumentAssertions {
     )
 
     private companion object {
+        const val EXPECTED_ENGINE_CALL_COUNT = 1
         const val JOB_NAME_PREFIX = "cartouche-engine-"
         val CONTEXT_RECORDER_KINDS =
             setOf(

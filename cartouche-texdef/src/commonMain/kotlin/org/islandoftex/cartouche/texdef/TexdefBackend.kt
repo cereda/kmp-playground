@@ -137,6 +137,14 @@ public class TexdefBackend(
         )
     }
 
+    /**
+     * Supplies best-effort resolved dependency and format paths for cache
+     * invalidation using one batched Kpathsea lookup.
+     *
+     * @param session the complete inspection session.
+     * @param query the query whose cached answer is being stored.
+     * @return resolved host paths to stamp, or an empty list when unavailable.
+     */
     override fun resolvedStampPaths(
         session: InspectionSession,
         query: Query<*>,

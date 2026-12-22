@@ -33,9 +33,16 @@ internal data class EngineDocumentPackage(
     val options: List<String> = emptyList(),
 )
 
+/** How a generated value document emits its meaning and value frames. */
+internal enum class EngineValueMode {
+    VALUE_ONLY,
+    COMBINED,
+}
+
 /** Optional document features requested by one internal inspection. */
 internal data class EngineDocumentOptions(
     val preamblePackages: List<EngineDocumentPackage> = emptyList(),
+    val valueMode: EngineValueMode = EngineValueMode.VALUE_ONLY,
 )
 
 /** Builds one focused TeX document for one inspection query. */
@@ -55,7 +62,14 @@ internal object EngineDocumentBuilder {
             if (query.kind == QueryKind.DEFINITION_CATALOG) {
                 null
             } else {
-                EngineControlSequenceEncoder.encode(query.controlSequence.name, protocol.identifier)
+                EngineControlSequenceEncoder.encode(
+                    name = query.controlSequence.name,
+                    identifier = protocol.identifier,
+                    includeExpectedString =
+                        query.kind == QueryKind.VALUE &&
+                            options.valueMode == EngineValueMode.COMBINED &&
+                            EngineValueClassifier.supportsPrimitiveName(query.controlSequence.name),
+                )
             }
         val catalogEncodings =
             if (query.kind == QueryKind.DEFINITION_CATALOG) {
@@ -533,7 +547,7 @@ internal object EngineDocumentBuilder {
             QueryKind.SOURCE,
             -> meaningProbe(requireNotNull(context.encoded), context.protocol)
 
-            QueryKind.VALUE -> valueProbe(requireNotNull(context.encoded), context.protocol)
+            QueryKind.VALUE -> valueProbe(context, requireNotNull(context.encoded))
 
             QueryKind.DEFINITION_CATALOG -> catalogProbe(context)
 
@@ -567,6 +581,15 @@ internal object EngineDocumentBuilder {
         }.trimEnd()
 
     private fun valueProbe(
+        context: DocumentContext,
+        encoded: EngineEncodedControlSequence,
+    ): String =
+        when (context.options.valueMode) {
+            EngineValueMode.VALUE_ONLY -> valueFrame(encoded, context.protocol)
+            EngineValueMode.COMBINED -> EngineCombinedValueProbe.build(encoded, context.protocol)
+        }
+
+    private fun valueFrame(
         encoded: EngineEncodedControlSequence,
         protocol: EngineProtocolSession,
     ): String =

@@ -15,6 +15,7 @@ import org.islandoftex.cartouche.QueryKind
 import org.islandoftex.cartouche.QueryResult
 import org.islandoftex.cartouche.TeXEngine
 import org.islandoftex.cartouche.TeXTarget
+import org.islandoftex.cartouche.engine.internal.EngineValueClassifier
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -326,18 +327,19 @@ class EngineCorpusTest {
     ): ProcessResult {
         val identifier = protocolIdentifier(document)
         runner.writeRecorder(command)
+        val combinedValue = "MEANING-BEGIN@@" in document && "VALUE-BEGIN@@" in document
         val valuePhase = "VALUE-BEGIN@@" in document
         val resource =
-            if (valuePhase) {
-                case.valueStdoutResource ?: case.stdoutResource
-            } else {
-                case.stdoutResource
+            when {
+                combinedValue -> case.stdoutResource ?: case.valueStdoutResource
+                valuePhase -> case.valueStdoutResource ?: case.stdoutResource
+                else -> case.stdoutResource
             }
         val stdout =
             if (resource != null) {
                 EngineCorpus.resourceText(resource).replace("{{identifier}}", identifier)
             } else {
-                defaultOutput(case, identifier, valuePhase)
+                defaultOutput(case, identifier, valuePhase, combinedValue)
             }
         val stderr = case.stderrResource?.let(EngineCorpus::resourceText).orEmpty()
         return ProcessResult(
@@ -351,6 +353,7 @@ class EngineCorpusTest {
         case: EngineCorpusCase,
         identifier: String,
         valuePhase: Boolean,
+        combinedValue: Boolean,
     ): String {
         val prefix = "@@CARTOUCHE-PROTOCOL/1:$identifier:"
         val output = StringBuilder()
@@ -359,7 +362,22 @@ class EngineCorpusTest {
                 "open source     > level 2, order ${index + 5}, name '$path'",
             )
         }
-        if (!valuePhase) {
+        if (combinedValue) {
+            output.appendLine("${prefix}MEANING-BEGIN@@")
+            output.appendLine("${prefix}MEANING-PAYLOAD@@${case.meaning.orEmpty()}")
+            output.appendLine("${prefix}MEANING-END@@")
+            val emitsValue =
+                case.value != null &&
+                    EngineValueClassifier.supportsCombinedValue(
+                        case.query.controlSequence.name,
+                        case.meaning.orEmpty(),
+                    )
+            if (emitsValue) {
+                output.appendLine("${prefix}VALUE-BEGIN@@")
+                output.appendLine("${prefix}VALUE-PAYLOAD@@${case.value.orEmpty()}")
+                output.appendLine("${prefix}VALUE-END@@")
+            }
+        } else if (!valuePhase) {
             output.appendLine("${prefix}MEANING-BEGIN@@")
             output.appendLine("${prefix}MEANING-PAYLOAD@@${case.meaning.orEmpty()}")
             output.appendLine("${prefix}MEANING-END@@")

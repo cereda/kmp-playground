@@ -6,6 +6,7 @@ import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class EngineControlSequenceEncoderTest {
@@ -212,6 +213,28 @@ class EngineControlSequenceEncoderTest {
 
         assertContains(encoded.source, "cartoucheoldcatcode")
         assertTrue(REGEX_ALPHABETIC_INDEX.containsMatchIn(encoded.source))
+    }
+
+    @Test
+    fun `expected string macro is defined only when requested`() {
+        val plain = EngineControlSequenceEncoder.encode("hsize", "id")
+        val identifier = EngineControlSequenceEncoder.alphabeticIdentifier("id")
+
+        assertNull(plain.expectedMacro)
+        assertFalse("\\edef\\cartoucheexpected" in plain.source)
+
+        val expected =
+            EngineControlSequenceEncoder.encode(
+                "hsize",
+                "id",
+                includeExpectedString = true,
+            )
+        assertEquals("\\cartoucheexpected$identifier", expected.expectedMacro)
+        assertContains(
+            expected.source,
+            "\\edef\\cartoucheexpected$identifier" +
+                "{\\expandafter\\string\\csname hsize\\endcsname}",
+        )
     }
 
     @Test

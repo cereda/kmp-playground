@@ -38,6 +38,28 @@ class EngineValueClassifierTest {
     }
 
     @Test
+    fun `primitive names require supported scalar or register names`() {
+        listOf("hsize", "parskip", "count0", "muskip42").forEach { name ->
+            assertTrue(EngineValueClassifier.supportsPrimitiveName(name), name)
+        }
+        listOf("relax", "box9", "textwidth", "count", "countx").forEach { name ->
+            assertFalse(EngineValueClassifier.supportsPrimitiveName(name), name)
+        }
+    }
+
+    @Test
+    fun `combined value guard mirrors single-document shapes`() {
+        assertTrue(EngineValueClassifier.supportsCombinedValue("hsize", "\\hsize"))
+        assertTrue(EngineValueClassifier.supportsCombinedValue("textwidth", "\\dimen124"))
+        assertTrue(EngineValueClassifier.supportsCombinedValue("answer", "\\char\"41"))
+        assertTrue(EngineValueClassifier.supportsCombinedValue("answer", "\\mathchar\"1234"))
+        assertFalse(EngineValueClassifier.supportsCombinedValue("textwidth", "\\baselineskip"))
+        assertFalse(EngineValueClassifier.supportsCombinedValue("answer", "constant dimension 1.0pt"))
+        assertFalse(EngineValueClassifier.supportsCombinedValue("section", "macro:->body"))
+        assertFalse(EngineValueClassifier.supportsCombinedValue("hsize", "\\vsize"))
+    }
+
+    @Test
     fun `actions token lists and malformed register names are not values`() {
         val meanings =
             listOf(

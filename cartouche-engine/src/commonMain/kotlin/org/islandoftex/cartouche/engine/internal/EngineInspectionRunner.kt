@@ -7,6 +7,7 @@ import org.islandoftex.cartouche.InspectionEventSink
 import org.islandoftex.cartouche.InspectionFailureKind
 import org.islandoftex.cartouche.InspectionSession
 import org.islandoftex.cartouche.ProcessCommand
+import org.islandoftex.cartouche.ProcessResult
 import org.islandoftex.cartouche.ProcessRunner
 import org.islandoftex.cartouche.Query
 import org.islandoftex.cartouche.QueryKind
@@ -163,19 +164,12 @@ internal class EngineInspectionRunner(
                 else -> {
                     val result = runner.run(ready.command)
                     val parsed =
-                        EngineOutputParser.parse(
-                            query = target.query,
-                            result = result,
+                        parseOutput(
+                            target = target,
+                            features = features,
                             protocol = prepared.protocol,
-                            expectedAssetMarkers =
-                                ready.execution.document.assetMarkers
-                                    .map { marker -> marker.marker },
-                            expectedCatalogMeanings =
-                                if (target.query.kind == QueryKind.DEFINITION_CATALOG) {
-                                    features.catalogNames
-                                } else {
-                                    null
-                                },
+                            document = ready.execution.document,
+                            result = result,
                         )
                     eventSink.emit(
                         InspectionEvent.Protocol(
@@ -190,6 +184,31 @@ internal class EngineInspectionRunner(
             cleanup(ready.execution)
         }
     }
+
+    private fun parseOutput(
+        target: EngineInspectionTarget,
+        features: EngineInspectionFeatures,
+        protocol: EngineProtocolSession,
+        document: EngineDocument,
+        result: ProcessResult,
+    ): EngineParsedOutput =
+        EngineOutputParser.parse(
+            query = target.query,
+            result = result,
+            protocol = protocol,
+            options =
+                EngineParseOptions(
+                    expectedAssetMarkers =
+                        document.assetMarkers.map { marker -> marker.marker },
+                    expectedCatalogMeanings =
+                        if (target.query.kind == QueryKind.DEFINITION_CATALOG) {
+                            features.catalogNames
+                        } else {
+                            null
+                        },
+                    valueMode = features.options.valueMode,
+                ),
+        )
 
     /** Finds the first protocol or asset failure in one parsed answer. */
     fun failureFromParsed(

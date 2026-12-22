@@ -10,6 +10,7 @@ import org.islandoftex.cartouche.Query
 import org.islandoftex.cartouche.QueryKind
 import org.islandoftex.cartouche.engine.internal.EngineFileSystem
 import org.islandoftex.cartouche.engine.internal.EngineInvocationLayoutParser
+import org.islandoftex.cartouche.engine.internal.EngineValueClassifier
 import org.islandoftex.cartouche.engine.internal.joinEnginePath
 
 internal fun engineQuery(
@@ -226,6 +227,7 @@ internal class FakeEngineRunner(
     var missingAssetName: String? = null
     var onEngineCall: ((FakeEngineRunner) -> Unit)? = null
     var engineOutputProvider: ((ProcessCommand, String) -> ProcessResult)? = null
+    var omitCombinedValueFrame: Boolean = false
     var catalogMeanings: Map<String, String> = emptyMap()
 
     override fun run(command: ProcessCommand): ProcessResult {
@@ -307,36 +309,75 @@ internal class FakeEngineRunner(
             }
 
             else -> {
-                when {
-                    omitAnswer -> Unit
-                    "CATALOG-BEGIN@@" in document -> appendCatalogAnswer(output, prefix)
-                    "VALUE-BEGIN@@" in document -> appendValueAnswer(output, prefix, document)
-                    "MEANING-BEGIN@@" !in document -> Unit
-                    else -> appendMeaningAnswer(output, prefix)
-                }
-                if ("ORIGIN-FILE-BEGIN@@" in document && !omitOriginFile) {
-                    output.appendLine("${prefix}ORIGIN-FILE-BEGIN@@")
-                    output.appendLine("${prefix}ORIGIN-FILE-PAYLOAD@@$originFile")
-                    output.appendLine("${prefix}ORIGIN-FILE-END@@")
-                }
-                formatLogPath?.takeIf { "FORMAT-LOG-BEGIN@@" in document }?.let { path ->
-                    output.appendLine("${prefix}FORMAT-LOG-BEGIN@@")
-                    output.appendLine("${prefix}FORMAT-LOG-PAYLOAD@@$path")
-                    output.appendLine("${prefix}FORMAT-LOG-END@@")
-                }
-                output.appendLine("${prefix}DONE@@")
-                writeRecorder(command)
-                val opened =
-                    openedSourceFiles
-                        .mapIndexed { index, path ->
-                            "open source     > level 2, order ${index + 5}, name '$path'\n"
-                        }.joinToString("")
-                ProcessResult(
-                    exitCode = 0,
-                    standardOutput = opened + output.toString(),
-                    standardError = "",
-                )
+                defaultProtocolResult(command, document, prefix, output)
             }
+        }
+    }
+
+    private fun defaultProtocolResult(
+        command: ProcessCommand,
+        document: String,
+        prefix: String,
+        output: StringBuilder,
+    ): ProcessResult {
+        appendDefaultAnswer(document, prefix, output)
+        appendOptionalFrames(document, prefix, output)
+        output.appendLine("${prefix}DONE@@")
+        writeRecorder(command)
+        val opened =
+            openedSourceFiles
+                .mapIndexed { index, path ->
+                    "open source     > level 2, order ${index + 5}, name '$path'\n"
+                }.joinToString("")
+        return ProcessResult(
+            exitCode = 0,
+            standardOutput = opened + output.toString(),
+            standardError = "",
+        )
+    }
+
+    private fun appendDefaultAnswer(
+        document: String,
+        prefix: String,
+        output: StringBuilder,
+    ) {
+        when {
+            omitAnswer -> {}
+
+            "CATALOG-BEGIN@@" in document -> {
+                appendCatalogAnswer(output, prefix)
+            }
+
+            "MEANING-BEGIN@@" in document && "VALUE-BEGIN@@" in document -> {
+                appendCombinedValueAnswer(output, prefix, document)
+            }
+
+            "VALUE-BEGIN@@" in document -> {
+                appendValueAnswer(output, prefix, document)
+            }
+
+            "MEANING-BEGIN@@" !in document -> {}
+
+            else -> {
+                appendMeaningAnswer(output, prefix)
+            }
+        }
+    }
+
+    private fun appendOptionalFrames(
+        document: String,
+        prefix: String,
+        output: StringBuilder,
+    ) {
+        if ("ORIGIN-FILE-BEGIN@@" in document && !omitOriginFile) {
+            output.appendLine("${prefix}ORIGIN-FILE-BEGIN@@")
+            output.appendLine("${prefix}ORIGIN-FILE-PAYLOAD@@$originFile")
+            output.appendLine("${prefix}ORIGIN-FILE-END@@")
+        }
+        formatLogPath?.takeIf { "FORMAT-LOG-BEGIN@@" in document }?.let { path ->
+            output.appendLine("${prefix}FORMAT-LOG-BEGIN@@")
+            output.appendLine("${prefix}FORMAT-LOG-PAYLOAD@@$path")
+            output.appendLine("${prefix}FORMAT-LOG-END@@")
         }
     }
 
@@ -354,7 +395,20 @@ internal class FakeEngineRunner(
             }
 
             "VALUE-BEGIN@@" in document -> {
-                valueEngineResult
+                val result = valueEngineResult
+                if (
+                    result != null &&
+                    "MEANING-BEGIN@@" in document
+                ) {
+                    appendMeaningAnswer(output, prefix)
+                    output.append(result.standardOutput)
+                    if (result.exitCode == 0 && "${prefix}DONE@@" !in result.standardOutput) {
+                        output.appendLine("${prefix}DONE@@")
+                    }
+                    ProcessResult(result.exitCode, output.toString(), result.standardError)
+                } else {
+                    result
+                }
             }
 
             "ORIGIN-FILE-BEGIN@@" in document -> {
@@ -425,6 +479,23 @@ internal class FakeEngineRunner(
         }
     }
 
+    private fun appendCombinedValueAnswer(
+        output: StringBuilder,
+        prefix: String,
+        document: String,
+    ) {
+        if (emitValueMissingAssetMarker) {
+            ASSET_MARKER.find(document)?.groupValues?.get(0)?.let { marker ->
+                output.appendLine(marker)
+            }
+            return
+        }
+        appendMeaningAnswer(output, prefix)
+        if (!omitCombinedValueFrame && EngineValueClassifier.supports(meaningText)) {
+            appendValueFrames(output, prefix)
+        }
+    }
+
     private fun appendValueAnswer(
         output: StringBuilder,
         prefix: String,
@@ -435,10 +506,17 @@ internal class FakeEngineRunner(
                 output.appendLine(marker)
             }
         } else {
-            output.appendLine("${prefix}VALUE-BEGIN@@")
-            output.appendLine("${prefix}VALUE-PAYLOAD@@$valueText")
-            output.appendLine("${prefix}VALUE-END@@")
+            appendValueFrames(output, prefix)
         }
+    }
+
+    private fun appendValueFrames(
+        output: StringBuilder,
+        prefix: String,
+    ) {
+        output.appendLine("${prefix}VALUE-BEGIN@@")
+        output.appendLine("${prefix}VALUE-PAYLOAD@@$valueText")
+        output.appendLine("${prefix}VALUE-END@@")
     }
 
     internal fun writeRecorder(

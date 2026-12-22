@@ -10,6 +10,22 @@ internal object EngineValueClassifier {
             CHARACTER_DEFINITION_MEANING.matches(meaning) ||
             CONSTANT_DIMENSION_MEANING.matches(meaning)
 
+    /** Whether a control-sequence name alone can safely identify a probeable value. */
+    fun supportsPrimitiveName(name: String): Boolean {
+        val meaning = "\\$name"
+        return meaning in SCALAR_PARAMETER_MEANINGS ||
+            REGISTER_ALIAS_MEANING.matches(meaning)
+    }
+
+    /** Whether the single-document TeX guard emits a value for one query and meaning. */
+    fun supportsCombinedValue(
+        name: String,
+        meaning: String,
+    ): Boolean =
+        (supportsPrimitiveName(name) && meaning == "\\$name") ||
+            REGISTER_ALIAS_MEANING.matches(meaning) ||
+            CHARACTER_DEFINITION_MEANING.matches(meaning)
+
     private val SCALAR_PARAMETER_MEANINGS =
         scalarParameterNames(
             """

@@ -115,6 +115,36 @@ class EngineDocumentBuilderTest {
         assertContains(document.text, protocol.valuePayload)
         assertContains(document.text, protocol.valueEnd)
         assertFalse(document.text.contains(protocol.meaningBegin))
+        assertFalse(document.text.contains("\\cartoucheisdigit"))
+    }
+
+    @Test
+    fun `a combined value document guards its value frame with the meaning`() {
+        val protocol = EngineProtocolSession("abc")
+        val query = Query.Value(ControlSequence("hsize"))
+        val document =
+            EngineDocumentBuilder.build(
+                session = session(TeXTarget.Plain()),
+                query = query,
+                protocol = protocol,
+                options = EngineDocumentOptions(valueMode = EngineValueMode.COMBINED),
+            )
+
+        assertContains(document.text, protocol.meaningBegin)
+        assertContains(document.text, protocol.meaningPayload)
+        assertContains(document.text, protocol.meaningEnd)
+        assertContains(document.text, protocol.valueBegin)
+        assertContains(document.text, protocol.valuePayload)
+        assertContains(document.text, protocol.valueEnd)
+        assertContains(document.text, "\\cartoucheexpected")
+        assertContains(document.text, "\\cartoucheisdigit")
+        assertContains(document.text, "\\cartoucheishex")
+        assertContains(document.text, "\\string\\dimen")
+        assertContains(document.text, "\\string\\mathchar\"")
+        val meaningEnd = document.text.indexOf(protocol.meaningEnd)
+        val guard = document.text.indexOf("\\ifnum\\cartouchevalueok")
+        val valueBegin = document.text.indexOf(protocol.valueBegin)
+        assertTrue(meaningEnd >= 0 && guard > meaningEnd && valueBegin > guard)
     }
 
     @Test
