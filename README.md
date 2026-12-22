@@ -778,7 +778,7 @@ It also reports its name, version, availability, and machine-readable
 
 | `BackendCapabilities` field | Type | Meaning |
 |---|---|---|
-| `backendName`, `backendVersion` | `String` | Backend identity and version |
+| `backendName`, `backendVersion` | `String` | Backend identity and version (the engine backend reports the first reachable TeX engine version) |
 | `available` | `Boolean` | Whether the backend is reachable |
 | `formats` | `Set<TeXFormat>` | Supported target formats |
 | `engines` | `Set<TeXEngine>` | Supported TeX engines |

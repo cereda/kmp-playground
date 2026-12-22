@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+* Interactive REPL line errors now render only Clikt's diagnostic without launcher `Usage:` blocks, preserving error styling and Clikt parsing semantics.
+
+## [0.24.3] - 2026-12-22
+
+### Fixed
+
+* Persistent inspection and probe cache key/schema markers were bumped so cached source-location answers and source indexes from older builds are invalidated after the nested-definition and texdef source fixes.
+
+## [0.24.2] - 2026-12-22
+
 ### Changed
 
 * Interactive source context now marks the defining line with `▸` when Unicode glyphs are available, retaining `>` as the ASCII fallback.
@@ -363,7 +375,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 * Initial unified `InspectionSession` -> `Query` -> `QueryResult` API with target-scoped DSL, Plain TeX and LaTeX support, the transitional `texdef` backend, and the first-party TeX-engine backend.
 
-[Unreleased]: https://gitlab.com/islandoftex/libraries/cartouche/compare/v0.24.1...main
+[Unreleased]: https://gitlab.com/islandoftex/libraries/cartouche/compare/v0.24.3...main
+[0.24.3]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.24.3
+[0.24.2]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.24.2
 [0.24.1]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.24.1
 [0.24.0]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.24.0
 [0.23.0]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.23.0

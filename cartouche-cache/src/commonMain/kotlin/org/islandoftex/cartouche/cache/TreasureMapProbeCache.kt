@@ -283,7 +283,7 @@ public class TreasureMapProbeCache internal constructor(
     /** Markers and constants for the probe cache format. */
     public companion object {
         /** The TreasureMap probe-cache schema marker. */
-        public const val SCHEMA: Int = 1
+        public const val SCHEMA: Int = 2
     }
 }
 

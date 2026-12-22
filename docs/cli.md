@@ -557,7 +557,7 @@ Text mode uses the stable `key: value` form (interactive terminals render a
 `Cache` panel). JSON mode emits:
 
 ```json
-{"schemaVersion":1,"action":"status","directory":"/home/user/.cache/IoT/cartouche/v1","available":true,"entries":3,"bytes":2048,"schema":3}
+{"schemaVersion":1,"action":"status","directory":"/home/user/.cache/IoT/cartouche/v1","available":true,"entries":3,"bytes":2048,"schema":4}
 {"schemaVersion":1,"action":"clear","directory":"...","available":true,"cleared":1}
 {"schemaVersion":1,"action":"prune","directory":"...","available":true,"pruned":1}
 ```
@@ -781,6 +781,10 @@ defaults to `pdf`, `--target context` requires `--engine luametatex`, and
 It does not accept common inspection-session flags such as `--class`,
 `--package`, `--module`, `--environment-file`, `--product`, `--component`,
 `--context`, or `--temporary-directory`.
+With `--backend engine`, `backend-version` reports the first reachable
+configured TeX engine version (pdfTeX first when available), independent of the
+selected `--engine` value; the `target` and `engine` rows report the requested
+session selection.
 `version` probes the selected backend through its capability report. A backend
 reporting `available: false` still produces output and exit code `0`; a launch
 failure exits `3` and a process failure exits `4`.
@@ -856,8 +860,10 @@ complete `termios` state, including `VMIN` and `VTIME`; native Windows consoles
 save and restore input and output modes and enable virtual-terminal input and
 output processing, falling back to the plain line reader when raw mode is
 unavailable. The REPL recognizes `help` and `?` as root help, `help COMMAND`
-or `? COMMAND` as command help, and prints concise usage errors with the
-`cartouche` program prefix removed where applicable. Input lines are rendered
+or `? COMMAND` as command help. Interactive per-line Clikt errors render only
+Clikt's diagnostic, including its styling when colour is enabled, without a
+`Usage:` block; explicit help output removes the launcher `cartouche` prefix
+where applicable. Input lines are rendered
 by the interactive editor and are never echoed by the headless line reader.
 
 When either standard input or standard output is not a terminal, including

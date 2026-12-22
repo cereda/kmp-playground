@@ -13,6 +13,54 @@ package org.islandoftex.cartouche.cli
  * panel borders or adjacent cells.
  */
 internal object TerminalText {
+    /** Returns [text] without ANSI escape sequences. */
+    fun visibleText(text: String): String {
+        val builder = StringBuilder()
+        var index = 0
+        while (index < text.length) {
+            if (text[index] == ESCAPE) {
+                val end = escapeEnd(text, index)
+                if (end > index) {
+                    index = end
+                    continue
+                }
+            }
+            builder.append(text[index])
+            index += 1
+        }
+        return builder.toString()
+    }
+
+    /** Removes the visible character range `[start, end)` while retaining ANSI sequences. */
+    fun removeVisibleRange(
+        text: String,
+        start: Int,
+        end: Int,
+    ): String {
+        if (start >= end) {
+            return text
+        }
+        val builder = StringBuilder()
+        var visible = 0
+        var index = 0
+        while (index < text.length) {
+            if (text[index] == ESCAPE) {
+                val escapeEnd = escapeEnd(text, index)
+                if (escapeEnd > index) {
+                    builder.append(text, index, escapeEnd)
+                    index = escapeEnd
+                    continue
+                }
+            }
+            if (visible < start || visible >= end) {
+                builder.append(text[index])
+            }
+            visible += 1
+            index += 1
+        }
+        return builder.toString()
+    }
+
     /** Returns the maximum visible width across all lines in [text]. */
     fun visibleWidth(text: String): Int {
         var width = 0

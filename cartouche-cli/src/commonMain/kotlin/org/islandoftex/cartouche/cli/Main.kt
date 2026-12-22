@@ -101,6 +101,40 @@ internal fun executeCliCommand(
         error.statusCode
     }
 
+internal fun executeInteractiveCliCommand(
+    command: CartoucheCli,
+    arguments: List<String>,
+): Int =
+    try {
+        command.parse(arguments)
+        ExitCode.SUCCESS.code
+    } catch (usage: UsageError) {
+        command.echoErrorOnly(usage)
+        ExitCode.USAGE.code
+    } catch (help: PrintHelpMessage) {
+        command.echoHelp(help, err = help.error)
+        if (help.error) ExitCode.USAGE.code else help.statusCode
+    } catch (message: PrintMessage) {
+        command.echo(message.message.orEmpty())
+        message.statusCode
+    } catch (result: ProgramResult) {
+        result.statusCode
+    } catch (error: CliktError) {
+        command.echoErrorOnly(error)
+        error.statusCode
+    }
+
+private fun CliktCommand.echoErrorOnly(error: CliktError) {
+    val formatted = getFormattedHelp(error) ?: return
+    echo(extractInteractiveError(formatted), err = true)
+}
+
+internal fun extractInteractiveError(message: String): String {
+    val lines = message.lines()
+    val errorIndex = lines.indexOfFirst { line -> TerminalText.visibleText(line).startsWith("Error:") }
+    return if (errorIndex >= 0) lines.drop(errorIndex).joinToString("\n") else message
+}
+
 internal fun CliktCommand.echoHelp(
     error: CliktError,
     err: Boolean,

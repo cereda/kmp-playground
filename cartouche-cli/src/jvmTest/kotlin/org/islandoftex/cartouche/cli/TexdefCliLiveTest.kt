@@ -65,6 +65,25 @@ class TexdefCliLiveTest {
         assertFalse(result.stderr.contains("failure ("))
     }
 
+    @Test
+    fun `live CLI texdef reports par origin and source as not found`() {
+        requireLiveTexdef()
+        val recorder = interactiveRecorder(width = 100)
+        val result =
+            testCli(
+                "--color never --unicode always --progress never --backend texdef " +
+                    "inspect --target latex par",
+                executor = liveExecutor(),
+                presentation = MordantCliPresentation(terminalInterface = recorder),
+            )
+
+        result.requireStatus(1)
+        assertContains(result.stdout, "Inspect: \\par")
+        assertContains(result.stdout, "failure (not-found): texdef did not report a file origin for 'par'.")
+        assertContains(result.stdout, "failure (not-found): texdef did not report source for 'par'.")
+        assertFalse(result.stderr.contains("failure ("))
+    }
+
     private fun interactiveRecorder(width: Int): TerminalRecorder =
         TerminalRecorder(
             ansiLevel = AnsiLevel.NONE,

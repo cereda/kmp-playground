@@ -7,6 +7,25 @@ import kotlin.test.assertTrue
 
 class TerminalTextTest {
     @Test
+    fun `visible text strips ansi sequences`() {
+        assertEquals(
+            "Error: no such subcommand",
+            TerminalText.visibleText("\u001B[38;5;174mError:\u001B[39m no such subcommand"),
+        )
+        assertEquals("plain", TerminalText.visibleText("plain"))
+    }
+
+    @Test
+    fun `visible range removal preserves styling`() {
+        val styled = "\u001B[38;5;186mUsage:\u001B[39m cartouche \u001B[2m[<options>]\u001B[22m"
+        val trimmed = TerminalText.removeVisibleRange(styled, "Usage: ".length, "Usage: cartouche ".length)
+
+        assertEquals("Usage: [<options>]", TerminalText.visibleText(trimmed))
+        assertTrue(trimmed.contains("\u001B[38;5;186m"))
+        assertEquals("plain", TerminalText.removeVisibleRange("plain", 2, 2))
+    }
+
+    @Test
     fun `visible width ignores ansi styling and tracks the widest line`() {
         assertEquals(12, TerminalText.visibleWidth("\u001B[36;1mmeaning:\u001B[0m foo"))
         assertEquals(5, TerminalText.visibleWidth("abc\ndefgh\nij"))

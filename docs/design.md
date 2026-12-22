@@ -699,7 +699,10 @@ directory, and shell escape. Origin and source are core query capabilities for
 source-capable targets, not optional backend features.
 
 The façade exposes the selected backend's status through `backendVersion`,
-`isAvailable`, and `capabilities`. Backend selection remains:
+`isAvailable`, and `capabilities`. For the first-party engine backend,
+`backendVersion` is the first reachable configured TeX engine version rather
+than a standalone engine release or the selected session engine. Backend
+selection remains:
 
 ```kotlin
 Cartouche.withBackend(backend)

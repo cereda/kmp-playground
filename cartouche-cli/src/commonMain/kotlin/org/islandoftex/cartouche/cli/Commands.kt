@@ -611,7 +611,11 @@ internal class ReplCommand(
                 }
             }
         }
-        return executeCliCommand(lineCommand, remaining)
+        return if (interactive) {
+            executeInteractiveCliCommand(lineCommand, remaining)
+        } else {
+            executeCliCommand(lineCommand, remaining)
+        }
     }
 
     private val interactive: Boolean
@@ -619,26 +623,23 @@ internal class ReplCommand(
 
     private fun formatInteractiveMessage(message: String): String {
         val lines = message.lines()
-        val usage = lines.firstOrNull { line -> line.startsWith("Usage: cartouche") }
-        val error = lines.firstOrNull { line -> line.startsWith("Error:") }
-        return when {
-            error != null && error.contains("no such subcommand") -> {
-                "$error\nType `help` to list commands."
+        val usageIndex =
+            lines.indexOfFirst { line ->
+                TerminalText.visibleText(line).startsWith("Usage: cartouche ")
             }
-
-            error != null && usage != null -> {
-                val commandUsage = usage.removePrefix("Usage: cartouche ")
-                "$error\nUsage: $commandUsage"
-            }
-
-            usage != null -> {
-                message.replaceFirst("Usage: cartouche ", "Usage: ")
-            }
-
-            else -> {
-                message
-            }
+        if (usageIndex < 0) {
+            return message
         }
+        val start = "Usage: ".length
+        val end = start + "cartouche ".length
+        return lines
+            .mapIndexed { index, line ->
+                if (index == usageIndex) {
+                    TerminalText.removeVisibleRange(line, start, end)
+                } else {
+                    line
+                }
+            }.joinToString("\n")
     }
 
     private companion object {

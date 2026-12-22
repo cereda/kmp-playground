@@ -24,6 +24,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.minutes
@@ -80,6 +81,13 @@ class TeXEngineBackendContractTest {
             val firstDefinition = inspect(backend, engine, "par", QueryKind.ORIGIN)
             val firstDefinitionPath = assertIs<QueryResult.Origin>(firstDefinition).origin.path
             assertTrue(firstDefinitionPath.endsWith("latex.ltx"), firstDefinitionPath)
+
+            val firstSource = inspect(backend, engine, "par", QueryKind.SOURCE)
+            val firstExcerpt = assertIs<QueryResult.Source>(firstSource).excerpt
+            val firstLocation = requireNotNull(firstExcerpt.location)
+            assertTrue(firstLocation.file.endsWith("latex.ltx"), firstLocation.file)
+            assertContains(firstExcerpt.text, "\\cs_set_eq:NN \\par")
+            assertFalse(firstExcerpt.text.contains("\\def\\par"))
         }
     }
 

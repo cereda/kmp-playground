@@ -557,7 +557,7 @@ public class TreasureMapInspectionCache internal constructor(
     /** Markers and constants for the TreasureMap cache format. */
     public companion object {
         /** The TreasureMap cache schema marker. */
-        public const val SCHEMA: Int = 3
+        public const val SCHEMA: Int = 4
     }
 }
 

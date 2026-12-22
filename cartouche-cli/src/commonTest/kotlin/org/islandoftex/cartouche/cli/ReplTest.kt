@@ -273,14 +273,26 @@ class ReplTest {
         assertContains(result.stdout, "Type `help` for commands, or `exit`/`quit` to leave.")
         assertContains(result.stdout, "meaning: \\foo -> meaning")
         assertEquals(3, Regex("cartouche> ").findAll(result.stdout).count())
-        assertContains(result.stderr, "no such subcommand")
-        assertContains(result.stderr, "unknown-command")
-        assertContains(result.stderr, "Type `help` to list commands.")
-        assertFalse(result.stderr.contains("Usage: cartouche"))
+        assertContains(result.stderr, "Error: no such subcommand unknown-command")
+        assertFalse(result.stderr.contains("Usage:"))
+        assertFalse(result.stderr.contains("Type `help` to list commands."))
         assertEquals(
             listOf(Query.Meaning(ControlSequence("foo"))),
             executor.requests.flatMap { request -> request.queries },
         )
+    }
+
+    @Test
+    fun `interactive REPL error extraction preserves styled diagnostics and drops usage`() {
+        val formatted =
+            "\u001B[38;5;186mUsage:\u001B[39m cartouche \u001B[2m[<options>]\u001B[22m\n\n" +
+                "\u001B[38;5;174mError:\u001B[39m no such subcommand \u001B[38;5;111mhello\u001B[39m"
+
+        assertEquals(
+            "\u001B[38;5;174mError:\u001B[39m no such subcommand \u001B[38;5;111mhello\u001B[39m",
+            extractInteractiveError(formatted),
+        )
+        assertEquals("Error: no such subcommand hello", extractInteractiveError("Error: no such subcommand hello"))
     }
 
     @Test
@@ -317,9 +329,9 @@ class ReplTest {
         unknown.requireStatus(2)
         assertContains(unknown.stderr, "no such subcommand")
         assertContains(unknown.stderr, "nope")
-        assertContains(unknown.stderr, "Type `help` to list commands.")
-        assertContains(unknown.stderr, "Usage: meaning")
-        assertFalse(unknown.stderr.contains("Usage: cartouche meaning"))
+        assertContains(unknown.stderr, "no such option --bad")
+        assertFalse(unknown.stderr.contains("Usage:"))
+        assertFalse(unknown.stderr.contains("Type `help` to list commands."))
     }
 
     @Test
