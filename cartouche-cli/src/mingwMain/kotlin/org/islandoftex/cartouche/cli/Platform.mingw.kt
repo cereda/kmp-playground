@@ -135,9 +135,20 @@ internal object MingwRequestFileSystem : RequestFileSystem {
 }
 
 internal class MingwReplInput : ReplInput {
-    override val interactive: Boolean =
+    private val interactiveFlag =
         isConsoleHandle(GetStdHandle(STD_INPUT_HANDLE)) &&
             isConsoleHandle(GetStdHandle(STD_OUTPUT_HANDLE))
+    private val editor =
+        if (interactiveFlag) {
+            platformReplTerminal()?.let { terminal -> ReplLineEditor(terminal) }
+        } else {
+            null
+        }
+
+    override val interactive: Boolean = interactiveFlag
+
+    override val supportsLineEditing: Boolean
+        get() = editor != null
 
     private val delegate =
         BufferedLineReplInput {
@@ -172,6 +183,8 @@ internal class MingwReplInput : ReplInput {
         }
 
     override fun readLine(): ReplRead = delegate.readLine()
+
+    override fun readEditedLine(prompt: String): ReplRead = editor?.edit(prompt) ?: delegate.readLine()
 
     private fun isConsoleHandle(handle: platform.windows.HANDLE?): Boolean {
         if (handle == null || handle == INVALID_HANDLE_VALUE) {

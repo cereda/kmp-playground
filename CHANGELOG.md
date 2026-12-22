@@ -7,9 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+* Interactive `cartouche repl` line editing and in-memory history in the shared KMP CLI. Left/right arrows and Home/End move the cursor, Backspace/Delete and common line-editing controls edit the current line, and Up/Down walk up to 100 submitted non-empty lines with consecutive duplicate suppression and draft preservation. History is session-local and never persisted, Tab completion is not provided, raw terminal mode is restored on every exit path, and piped, redirected, or scripted REPL sessions keep their existing headless behavior.
+
+## [0.22.0] - 2026-12-21
+
 ### Changed
 
-* Direct `Query.Value` engine inspections now use one combined document that emits the meaning frame, guards value expansion with a TeX-side classifier for scalar parameters, numeric registers, and character definitions, and emits the value frame only when the guard confirms safety. Supported meanings outside the guard, including constant dimensions and aliases to scalar parameters, keep a focused value-document fallback; `Query.Inspect`, protocol validation, failure kinds, cache keys, and public surfaces are unchanged.
+* Direct `Query.Value` engine inspections now use one combined document that emits the meaning frame, guards value expansion with a TeX-side classifier for scalar parameters, numeric registers, and character definitions, and emits the value frame only when the guard confirms safety. This removes one engine process launch for guarded direct value queries. Supported meanings outside the guard, including constant dimensions and aliases to scalar parameters, keep a focused value-document fallback; `Query.Inspect`, protocol validation, failure kinds, cache keys, and public surfaces are unchanged.
 
 ## [0.21.0] - 2026-12-21
 
@@ -320,7 +326,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 * Initial unified `InspectionSession` -> `Query` -> `QueryResult` API with target-scoped DSL, Plain TeX and LaTeX support, the transitional `texdef` backend, and the first-party TeX-engine backend.
 
-[Unreleased]: https://gitlab.com/islandoftex/libraries/cartouche/compare/v0.21.0...main
+[Unreleased]: https://gitlab.com/islandoftex/libraries/cartouche/compare/v0.22.0...main
+[0.22.0]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.22.0
 [0.21.0]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.21.0
 [0.20.0]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.20.0
 [0.19.0]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.19.0

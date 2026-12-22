@@ -14,13 +14,22 @@ internal sealed interface ReplRead {
     data object Failure : ReplRead
 }
 
+internal const val REPL_PROMPT_TEXT: String = "cartouche> "
+
 /** Host line input for the line-oriented REPL. */
 internal interface ReplInput {
     /** Whether both input and output are attached to an interactive terminal. */
     val interactive: Boolean
         get() = false
 
+    /** Whether interactive line editing is available for this input. */
+    val supportsLineEditing: Boolean
+        get() = false
+
     fun readLine(): ReplRead
+
+    /** Reads one edited line, rendering [prompt], when line editing is supported. */
+    fun readEditedLine(prompt: String): ReplRead = readLine()
 }
 
 /** Lazily creates a REPL input on the first read. */
@@ -32,7 +41,12 @@ internal class LazyReplInput(
     override val interactive: Boolean
         get() = delegate.interactive
 
+    override val supportsLineEditing: Boolean
+        get() = delegate.supportsLineEditing
+
     override fun readLine(): ReplRead = delegate.readLine()
+
+    override fun readEditedLine(prompt: String): ReplRead = delegate.readEditedLine(prompt)
 }
 
 internal const val REPL_READ_EOF: Int = -1
@@ -118,6 +132,7 @@ internal class ReplSession(
     private val input: ReplInput,
     private val banner: (() -> Unit)? = null,
     private val prompt: (() -> Unit)? = null,
+    private val promptText: String = REPL_PROMPT_TEXT,
     private val executeLine: (String) -> Int,
 ) {
     @Suppress("ReturnCount")
@@ -125,8 +140,14 @@ internal class ReplSession(
         val exitCodes = mutableListOf<Int>()
         banner?.invoke()
         while (true) {
-            prompt?.invoke()
-            when (val read = input.readLine()) {
+            val read =
+                if (input.supportsLineEditing) {
+                    input.readEditedLine(promptText)
+                } else {
+                    prompt?.invoke()
+                    input.readLine()
+                }
+            when (read) {
                 is ReplRead.Line -> {
                     val line = read.text.trim()
                     if (line == "exit" || line == "quit") {

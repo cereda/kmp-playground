@@ -119,6 +119,25 @@ class JvmMainTest {
     }
 
     @Test
+    fun `JvmReplInput delegates interactive editing to its terminal`() {
+        val terminal =
+            FakeReplTerminal(
+                "edited\r".encodeToByteArray().map { byte -> byte.toInt() and 0xFF },
+            )
+        val input =
+            JvmReplInput(
+                ByteArrayInputStream("fallback\n".toByteArray(Charsets.UTF_8)),
+                terminal,
+            )
+
+        assertTrue(input.interactive)
+        assertTrue(input.supportsLineEditing)
+        assertEquals(ReplRead.Line("edited"), input.readEditedLine(REPL_PROMPT_TEXT))
+        assertEquals(1, terminal.rawRestores)
+        assertFalse(terminal.rawMode)
+    }
+
+    @Test
     fun `JvmRequestLoader reads files and standard input as strict UTF-8`() {
         val loader = JvmRequestLoader()
         val file = Files.createTempFile("cartouche-request", ".json")

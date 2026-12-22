@@ -1141,8 +1141,11 @@ CLI declarations.
 - `repl` reads commands line by line from standard input and executes each
   through the existing command semantics. When both standard input and standard
   output are terminals it shows a banner and `cartouche> ` prompt, supports
-  `help`, `?`, and `help COMMAND`, and shortens error output; piped, redirected,
-  or scripted sessions remain silent with the plain line-oriented behavior.
+  in-memory arrow-key line editing with a bounded draft-preserving history (the
+  last 100 non-empty submitted lines, consecutive duplicates suppressed, never
+  persisted, with no completion), supports `help`, `?`, and `help COMMAND`, and
+  shortens error output; piped, redirected, or scripted sessions remain silent
+  with the plain line-oriented behavior.
 - `origin`, `source`, and `edit` work for plain TeX, LaTeX, and ConTeXt, with
   plain-TeX lookup requiring `--backend engine`; component metadata works for
   LaTeX and ConTeXt, with metadata kinds matched to the target; PGF commands

@@ -553,10 +553,11 @@ internal class ReplCommand(
                     },
                 prompt =
                     if (interactive) {
-                        { echo("cartouche> ", trailingNewline = false) }
+                        { echo(REPL_PROMPT_TEXT, trailingNewline = false) }
                     } else {
                         null
                     },
+                promptText = REPL_PROMPT_TEXT,
             ).run()
         when (outcome) {
             is ReplOutcome.Fatal -> {

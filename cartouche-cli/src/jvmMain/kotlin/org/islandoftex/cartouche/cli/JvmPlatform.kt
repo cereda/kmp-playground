@@ -77,6 +77,7 @@ internal object JvmRequestFileSystem : RequestFileSystem {
 
 internal class JvmReplInput(
     input: InputStream = System.`in`,
+    terminal: ReplTerminal? = null,
 ) : ReplInput {
     private val buffered = BufferedInputStream(input)
     private val delegate =
@@ -87,10 +88,18 @@ internal class JvmReplInput(
                 REPL_READ_FAILURE
             }
         }
+    private val consoleInteractive = input === System.`in` && jvmConsoleInteractive(System.console())
+    private val editingTerminal = terminal ?: if (consoleInteractive) platformReplTerminal() else null
+    private val editor = editingTerminal?.let { terminal -> ReplLineEditor(terminal) }
 
-    override val interactive: Boolean = input === System.`in` && jvmConsoleInteractive(System.console())
+    override val interactive: Boolean = consoleInteractive || terminal != null
+
+    override val supportsLineEditing: Boolean
+        get() = editor != null
 
     override fun readLine(): ReplRead = delegate.readLine()
+
+    override fun readEditedLine(prompt: String): ReplRead = editor?.edit(prompt) ?: delegate.readLine()
 }
 
 /**

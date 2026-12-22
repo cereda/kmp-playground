@@ -1399,11 +1399,17 @@ text, `definitions --detail full`, or `texdef` parity. Non-interactive text
 keeps its stable plain form and JSON keeps its versioned schema.
 
 When both standard input and standard output are terminals, `cartouche repl`
-shows a banner and `cartouche> ` prompt, recognizes `help`, `?`, and
-`help COMMAND`, and formats errors concisely. Piped, redirected, and scripted
-repl sessions remain silent and unchanged. `completion bash|zsh|fish` uses
-Clikt's completion generator over the same command declarations and never runs
-the backend or TeX.
+shows a banner and uses the shared KMP line editor behind the `cartouche> `
+prompt. The common editing machine handles cursor movement, basic line
+editing, and an in-memory history of up to 100 submitted non-empty lines with
+consecutive duplicate suppression and draft preservation; it never persists
+history and has no completion. Thin platform terminal actuals provide
+raw-mode input, byte reads, output, width, and restoration on JVM, POSIX, and
+Windows, falling back to the plain line reader when raw mode is unavailable.
+The REPL also recognizes `help`, `?`, and `help COMMAND`, and formats errors
+concisely. Piped, redirected, and scripted repl sessions remain silent and
+unchanged. `completion bash|zsh|fish` uses Clikt's completion generator over
+the same command declarations and never runs the backend or TeX.
 
 ## Compatibility
 

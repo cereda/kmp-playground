@@ -825,10 +825,17 @@ Reads standard input line by line as strict UTF-8 until EOF, an exact trimmed
 are ignored.
 
 When both standard input and standard output are attached to interactive
-terminals, the REPL prints a short banner and a `cartouche> ` prompt. It
-recognizes `help` and `?` as root help, `help COMMAND` or `? COMMAND` as
-command help, and prints concise usage errors with the `cartouche` program
-prefix removed where applicable. No input line is echoed by the REPL itself.
+terminals, the REPL prints a short banner and uses an in-memory line editor for
+the `cartouche> ` prompt. Left and right arrows and Home/End move the cursor;
+Backspace, Delete, and the common control-key editing commands modify the
+current line; Up and Down walk up to the last 100 submitted non-empty lines,
+preserving the current draft and suppressing consecutive duplicates. History
+is kept only for the current REPL process and is never persisted, and Tab
+completion is not provided. The REPL recognizes `help` and `?` as root help,
+`help COMMAND` or `? COMMAND` as command help, and prints concise usage errors
+with the `cartouche` program prefix removed where applicable. Input lines are
+rendered by the interactive editor and are never echoed by the headless line
+reader.
 
 When either standard input or standard output is not a terminal, including
 piped, redirected, and scripted sessions, no banner, prompt, help translation,

@@ -108,10 +108,22 @@ internal class PosixReplInput : ReplInput {
                 else -> REPL_READ_EOF
             }
         }
+    private val interactiveFlag = isatty(STDIN_FD) != 0 && isatty(STDOUT_FD) != 0
+    private val editor =
+        if (interactiveFlag) {
+            platformReplTerminal()?.let { terminal -> ReplLineEditor(terminal) }
+        } else {
+            null
+        }
 
-    override val interactive: Boolean = isatty(STDIN_FD) != 0 && isatty(STDOUT_FD) != 0
+    override val interactive: Boolean = interactiveFlag
+
+    override val supportsLineEditing: Boolean
+        get() = editor != null
 
     override fun readLine(): ReplRead = delegate.readLine()
+
+    override fun readEditedLine(prompt: String): ReplRead = editor?.edit(prompt) ?: delegate.readLine()
 
     private companion object {
         const val STDIN_FD: Int = 0
