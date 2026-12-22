@@ -296,13 +296,55 @@ internal fun preprocessArguments(
         val nextIndex = consumeEvent(args, index, state)
         if (nextIndex == null) {
             result += argument
-            index += 1
+            val next = args.getOrNull(index + 1)
+            if (argument in SEPARATED_VALUE_OPTIONS && next != null) {
+                result += next
+                index += 2
+            } else {
+                index += 1
+            }
         } else {
             index = nextIndex
         }
     }
     return result
 }
+
+// Options whose values are separate argv items. The preprocessor must preserve
+// those values verbatim, even when they look like dependency flags.
+private val SEPARATED_VALUE_OPTIONS =
+    setOf(
+        "--backend",
+        "--output",
+        "--color",
+        "--progress",
+        "--animation",
+        "--unicode",
+        "--wrap",
+        "--jobs",
+        "--target",
+        "--engine",
+        "--class",
+        "--class-option",
+        "--input",
+        "--module",
+        "--environment-file",
+        "--product",
+        "--component",
+        "--context",
+        "--tex-option",
+        "--temporary-directory",
+        "--scope",
+        "--visibility",
+        "--detail",
+        "--ignore-command",
+        "--ignore-pattern",
+        "--search",
+        "--search-mode",
+        "--mode",
+        "--editor",
+        "--editor-argument",
+    )
 
 private fun consumeEvent(
     args: List<String>,

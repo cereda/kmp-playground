@@ -23,6 +23,18 @@ import kotlin.test.assertTrue
 
 class MingwPlatformTest {
     @Test
+    fun `mingw raw mode enables virtual terminal modes while preserving other flags`() {
+        val input =
+            (
+                platform.windows.ENABLE_ECHO_INPUT or
+                    platform.windows.ENABLE_LINE_INPUT or
+                    platform.windows.ENABLE_PROCESSED_INPUT
+            ).toUInt() or PRESERVED_FLAG
+        assertEquals(PRESERVED_FLAG or VT_INPUT_FLAG, windowsRawInputMode(input))
+        assertEquals(PRESERVED_FLAG or VT_OUTPUT_FLAG, windowsVtOutputMode(PRESERVED_FLAG))
+    }
+
+    @Test
     fun `mingw request file system reads bytes and reports failures`() {
         val path = temporaryPath("request")
         try {
@@ -87,5 +99,8 @@ class MingwPlatformTest {
 
     private companion object {
         const val EXPECTED_EXIT_STATUS = 7
+        const val PRESERVED_FLAG = 0x0008u
+        const val VT_INPUT_FLAG = 0x0200u
+        const val VT_OUTPUT_FLAG = 0x0004u
     }
 }

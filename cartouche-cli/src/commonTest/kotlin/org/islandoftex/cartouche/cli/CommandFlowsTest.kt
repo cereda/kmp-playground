@@ -257,6 +257,30 @@ class CommandFlowsTest {
     }
 
     @Test
+    fun `edit preserves editor arguments that look like package flags`() {
+        val executor = RecordingExecutor()
+        val launcher = RecordingEditorLauncher()
+        val result =
+            testCli(
+                "edit --target latex --editor vim --editor-argument --package=x first",
+                executor = executor,
+                editorLauncher = launcher,
+            )
+
+        result.requireStatus(0)
+        assertEquals(
+            listOf("--package=x", "/tmp/definitions.tex"),
+            launcher.invocations.single().second,
+        )
+        assertTrue(
+            executor.requests
+                .single()
+                .session.dependencies
+                .isEmpty(),
+        )
+    }
+
+    @Test
     fun `edit uses VISUAL then EDITOR and reports errors`() {
         val executor = RecordingExecutor()
         val visualLauncher = RecordingEditorLauncher()

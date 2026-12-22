@@ -5,7 +5,12 @@ import org.islandoftex.cartouche.cache.TreasureMapInspectionCache
 import org.islandoftex.cartouche.cache.TreasureMapProbeCache
 import org.islandoftex.homeport.Homeport
 
-/** One snapshot of the persistent cache state. */
+/**
+ * One snapshot of the persistent cache state.
+ *
+ * [available] is true when a nonblank default cache root was resolved; it does
+ * not probe writability or single-writer lock availability.
+ */
 internal data class CacheStatus(
     val available: Boolean,
     val directory: String?,

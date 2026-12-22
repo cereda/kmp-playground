@@ -481,6 +481,21 @@ class CommandsTest {
     }
 
     @Test
+    fun `tex option values that look like package flags remain exact argv`() {
+        val executor = RecordingExecutor()
+        val result =
+            testCli(
+                "meaning --target latex --tex-option --package=x --tex-option --module=y foo",
+                executor = executor,
+            )
+
+        result.requireStatus(0)
+        val session = executor.requests.single().session
+        assertEquals(listOf("--package=x", "--module=y"), session.texOptions)
+        assertTrue(session.dependencies.isEmpty())
+    }
+
+    @Test
     fun `package option order binds to the most recent package`() {
         val executor = RecordingExecutor()
 

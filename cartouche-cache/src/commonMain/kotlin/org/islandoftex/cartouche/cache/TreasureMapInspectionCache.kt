@@ -246,8 +246,9 @@ public class TreasureMapInspectionCache internal constructor(
         }
 
     /**
-     * Deletes entries whose schema, key, payload, backend marker, or file
-     * stamps are no longer usable.
+     * Deletes entries whose entry marker, schema, key or payload encoding, or
+     * file stamps are no longer usable. Backend-version marker mismatches are
+     * handled on reads (and by write replacement) rather than by this method.
      *
      * @return the number of entries removed.
      */

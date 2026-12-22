@@ -188,12 +188,10 @@ private class ReplEditState(
 
     fun refresh() {
         val width = terminal.width().coerceAtLeast(MINIMUM_WIDTH)
-        val promptLength = prompt.length
-        val total = promptLength + buffer.length
-        val cursorAbsolute = promptLength + position
-        val contentRows = total / width
-        val cursorRows = cursorAbsolute / width
-        val cursorColumn = cursorAbsolute % width
+        val rendered = prompt + buffer
+        val beforeCursor = prompt + buffer.substring(0, position)
+        val (contentRows, _) = displayPosition(rendered, width)
+        val (cursorRows, cursorColumn) = displayPosition(beforeCursor, width)
         val out = StringBuilder()
         if (cursorRows > 0) {
             out.append("\u001b[${cursorRows}A")
@@ -207,8 +205,7 @@ private class ReplEditState(
         out.append('\r')
         out.append(prompt)
         out.append(buffer)
-        val endRows = total / width
-        val up = endRows - cursorRows
+        val up = contentRows - cursorRows
         if (up > 0) {
             out.append("\u001b[${up}A")
         }
@@ -220,6 +217,36 @@ private class ReplEditState(
             out.append("\u001b[${cursorRows}B")
         }
         terminal.write(out.toString().encodeToByteArray())
+    }
+
+    private fun displayPosition(
+        text: String,
+        width: Int,
+    ): Pair<Int, Int> {
+        var row = 0
+        var column = 0
+        var index = 0
+        while (index < text.length) {
+            if (text[index] == '\n') {
+                row += 1
+                column = 0
+                index += 1
+                continue
+            }
+            val end = TerminalWidth.nextBoundary(text, index)
+            val clusterWidth = TerminalWidth.clusterWidth(text, index, end)
+            if (clusterWidth > 0 && column > 0 && column + clusterWidth > width) {
+                row += 1
+                column = 0
+            }
+            column += clusterWidth
+            while (column >= width) {
+                row += 1
+                column -= width
+            }
+            index = end
+        }
+        return row to column
     }
 
     fun commit(): ReplRead.Line {
@@ -309,27 +336,9 @@ private class ReplEditState(
         }
     }
 
-    private fun previousBoundary(index: Int): Int =
-        if (
-            index >= 2 &&
-            buffer[index - 1].isLowSurrogate() &&
-            buffer[index - 2].isHighSurrogate()
-        ) {
-            index - 2
-        } else {
-            index - 1
-        }
+    private fun previousBoundary(index: Int): Int = TerminalWidth.previousBoundary(buffer, index)
 
-    private fun nextBoundary(index: Int): Int =
-        if (
-            index + 1 < buffer.length &&
-            buffer[index].isHighSurrogate() &&
-            buffer[index + 1].isLowSurrogate()
-        ) {
-            index + 2
-        } else {
-            index + 1
-        }
+    private fun nextBoundary(index: Int): Int = TerminalWidth.nextBoundary(buffer, index)
 
     private fun killToBegin() {
         buffer.deleteRange(0, position)
@@ -343,19 +352,27 @@ private class ReplEditState(
     }
 
     private fun transpose() {
-        when {
-            position > 0 && position < buffer.length -> swap(position - 1, position)
-            position > 1 && position == buffer.length -> swap(position - 2, position - 1)
+        val rightStart =
+            when {
+                position > 0 && position < buffer.length -> position
+                position > 0 && position == buffer.length -> previousBoundary(position)
+                else -> return
+            }
+        val leftStart = previousBoundary(rightStart)
+        if (leftStart == rightStart) {
+            return
         }
-    }
-
-    private fun swap(
-        first: Int,
-        second: Int,
-    ) {
-        val temporary = buffer[first]
-        buffer[first] = buffer[second]
-        buffer[second] = temporary
+        val rightEnd = nextBoundary(rightStart)
+        val left = buffer.substring(leftStart, rightStart)
+        val right = buffer.substring(rightStart, rightEnd)
+        buffer.deleteRange(leftStart, rightEnd)
+        buffer.insert(leftStart, right + left)
+        position =
+            if (rightEnd > position) {
+                leftStart + right.length
+            } else {
+                rightEnd
+            }
     }
 
     private fun cancel() {
@@ -365,16 +382,22 @@ private class ReplEditState(
 
     private fun previousWord(start: Int): Int {
         var cursor = start
-        while (cursor > 0 && !isWordCharacter(buffer[cursor - 1])) {
-            cursor -= 1
+        while (cursor > 0) {
+            val begin = previousBoundary(cursor)
+            if (TerminalWidth.isWordCluster(buffer, begin, cursor)) {
+                break
+            }
+            cursor = begin
         }
-        while (cursor > 0 && isWordCharacter(buffer[cursor - 1])) {
-            cursor -= 1
+        while (cursor > 0) {
+            val begin = previousBoundary(cursor)
+            if (!TerminalWidth.isWordCluster(buffer, begin, cursor)) {
+                break
+            }
+            cursor = begin
         }
         return cursor
     }
-
-    private fun isWordCharacter(character: Char): Boolean = character.isLetterOrDigit() || character == '_'
 
     private fun parseEscape(): ReplKey {
         val first = terminal.readByte()
@@ -439,10 +462,6 @@ private class ReplEditState(
             "4", "8" -> ReplKey.End
             else -> ReplKey.Unknown
         }
-
-    private fun Char.isHighSurrogate(): Boolean = this in '\uD800'..'\uDBFF'
-
-    private fun Char.isLowSurrogate(): Boolean = this in '\uDC00'..'\uDFFF'
 
     private companion object {
         const val MINIMUM_WIDTH = 8

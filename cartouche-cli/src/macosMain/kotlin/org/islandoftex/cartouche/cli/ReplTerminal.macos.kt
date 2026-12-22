@@ -6,8 +6,11 @@ package org.islandoftex.cartouche.cli
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.convert
+import kotlinx.cinterop.get
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
+import kotlinx.cinterop.set
+import kotlinx.cinterop.sizeOf
 import kotlinx.cinterop.usePinned
 import platform.posix.BRKINT
 import platform.posix.CS8
@@ -22,8 +25,11 @@ import platform.posix.IXON
 import platform.posix.OPOST
 import platform.posix.TCSANOW
 import platform.posix.TIOCGWINSZ
+import platform.posix.VMIN
+import platform.posix.VTIME
 import platform.posix.ioctl
 import platform.posix.isatty
+import platform.posix.memcpy
 import platform.posix.read
 import platform.posix.tcgetattr
 import platform.posix.tcsetattr
@@ -31,11 +37,8 @@ import platform.posix.termios
 import platform.posix.winsize
 import platform.posix.write
 
-private data class SavedTermios(
-    val lflag: platform.posix.tcflag_t,
-    val iflag: platform.posix.tcflag_t,
-    val oflag: platform.posix.tcflag_t,
-    val cflag: platform.posix.tcflag_t,
+private class SavedTermios(
+    val bytes: ByteArray,
 )
 
 private object PosixReplTerminal : ReplTerminal {
@@ -48,19 +51,15 @@ private object PosixReplTerminal : ReplTerminal {
             if (tcgetattr(STDIN_FD, terminal.ptr) != 0) {
                 null
             } else {
-                val saved =
-                    SavedTermios(
-                        lflag = terminal.c_lflag,
-                        iflag = terminal.c_iflag,
-                        oflag = terminal.c_oflag,
-                        cflag = terminal.c_cflag,
-                    )
+                val saved = SavedTermios(snapshot(terminal))
                 val localMask = ECHO or ICANON or ISIG or IEXTEN
                 terminal.c_lflag = (terminal.c_lflag.toInt() and localMask.inv()).convert()
                 val inputMask = BRKINT or ICRNL or INPCK or ISTRIP or IXON
                 terminal.c_iflag = (terminal.c_iflag.toInt() and inputMask.inv()).convert()
                 terminal.c_oflag = (terminal.c_oflag.toInt() and OPOST.inv()).convert()
                 terminal.c_cflag = (terminal.c_cflag.toInt() or CS8).convert()
+                terminal.c_cc[VMIN] = 1.convert()
+                terminal.c_cc[VTIME] = 0.convert()
                 if (tcsetattr(STDIN_FD, TCSANOW, terminal.ptr) != 0) {
                     null
                 } else {
@@ -70,17 +69,21 @@ private object PosixReplTerminal : ReplTerminal {
         }
     }
 
+    private fun snapshot(terminal: termios): ByteArray {
+        val bytes = ByteArray(sizeOf<termios>().toInt())
+        bytes.usePinned { pinned ->
+            memcpy(pinned.addressOf(0), terminal.ptr, bytes.size.convert())
+        }
+        return bytes
+    }
+
     override fun restore(state: ReplRawState) {
         val saved = state.handle as? SavedTermios ?: return
         memScoped {
             val terminal = alloc<termios>()
-            if (tcgetattr(STDIN_FD, terminal.ptr) != 0) {
-                return@memScoped
+            saved.bytes.usePinned { pinned ->
+                memcpy(terminal.ptr, pinned.addressOf(0), saved.bytes.size.convert())
             }
-            terminal.c_lflag = saved.lflag
-            terminal.c_iflag = saved.iflag
-            terminal.c_oflag = saved.oflag
-            terminal.c_cflag = saved.cflag
             tcsetattr(STDIN_FD, TCSANOW, terminal.ptr)
         }
     }

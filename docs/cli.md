@@ -548,9 +548,12 @@ Text mode uses the stable `key: value` form (interactive terminals render a
 {"schemaVersion":1,"action":"prune","directory":"...","available":true,"pruned":1}
 ```
 
-If the default cache directory is unavailable, `available` is `false`,
-`directory` is `null` (`<unavailable>` in text), counts are `0`, and
-inspections continue uncached.
+`available` is `true` when a nonblank default cache directory was resolved;
+it does not probe writability or single-writer lock availability. If the
+default cache directory is unavailable, `available` is `false`, `directory` is
+`null` (`<unavailable>` in text), counts are `0`, and inspections continue
+uncached. Lock or write failures still degrade safely at read or write time
+without changing reported availability.
 
 ### `request FILE` and `request -`
 

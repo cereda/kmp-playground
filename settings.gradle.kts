@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 dependencyResolutionManagement {
-    val gitLabGroupId = providers.gradleProperty("cartouche.gitlab.group.id").get()
+    // Public, immutable GitLab identifier for the Island group registry.
+    val cartoucheGitLabGroupId = "6123324"
 
     repositories {
         mavenCentral()
@@ -9,7 +10,7 @@ dependencyResolutionManagement {
             url =
                 uri(
                     "https://gitlab.com/api/v4/groups/" +
-                        "$gitLabGroupId/-/packages/maven",
+                        "$cartoucheGitLabGroupId/-/packages/maven",
                 )
         }
     }

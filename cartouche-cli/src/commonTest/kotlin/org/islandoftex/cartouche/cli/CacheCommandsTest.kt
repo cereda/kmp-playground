@@ -175,6 +175,15 @@ class CacheCommandsTest {
     }
 
     @Test
+    fun `default cache operations report a resolved nonblank root as available`() {
+        val directory = "/cartouche-nonexistent-cache-root"
+        val status = DefaultCacheOperations(directory).status()
+
+        assertEquals(true, status.available)
+        assertEquals(directory, status.directory)
+    }
+
+    @Test
     fun `the cache command appears in root help`() {
         val result = testCli("--help")
         result.requireStatus(0)

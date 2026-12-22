@@ -111,6 +111,59 @@ class OptionsTest {
     }
 
     @Test
+    fun `package-like values of separated options stay verbatim`() {
+        val state = PreParsedPackageOptions()
+        val remaining =
+            preprocessArguments(
+                listOf(
+                    "meaning",
+                    "--tex-option",
+                    "--package=x",
+                    "--tex-option",
+                    "--module=y",
+                    "--class",
+                    "--environment-file=z",
+                    "\\foo",
+                ),
+                state,
+            )
+        assertEquals(
+            listOf(
+                "meaning",
+                "--tex-option",
+                "--package=x",
+                "--tex-option",
+                "--module=y",
+                "--class",
+                "--environment-file=z",
+                "\\foo",
+            ),
+            remaining,
+        )
+        assertTrue(state.events.isEmpty())
+    }
+
+    @Test
+    fun `editor arguments and other valued options keep package-like values`() {
+        val state = PreParsedPackageOptions()
+        val arguments =
+            listOf(
+                "edit",
+                "--editor",
+                "vim",
+                "--editor-argument",
+                "--package=x",
+                "--editor-argument",
+                "--product=doc",
+                "--tex-option",
+                "--component=part",
+                "\\foo",
+            )
+        assertEquals(arguments, preprocessArguments(arguments, state))
+        assertTrue(state.events.isEmpty())
+    }
+
+    @Test
     fun `choice helpers reject missing repeated and unknown values`() {
         assertEquals(null, emptyList<String>().singleOptionOrNull("--option"))
         assertEquals("x", listOf("x").singleOptionOrNull("--option"))

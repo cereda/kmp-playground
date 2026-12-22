@@ -46,10 +46,9 @@ val cartoucheVersion = spotlessChangelog.versionNext
 
 val kotlinCompatibilityVersion =
     providers.gradleProperty("cartouche.target.kotlin").get()
-val gitLabGroupId =
-    providers.gradleProperty("cartouche.gitlab.group.id").get()
-val gitLabProjectId =
-    providers.gradleProperty("cartouche.gitlab.project.id").get()
+// Public, immutable GitLab identifiers for Cartouche's package registries.
+val cartoucheGitLabGroupId = "6123324"
+val cartoucheGitLabProjectId = "90259426"
 
 val profiles =
     VersionProfile(
@@ -77,7 +76,7 @@ allprojects {
             url =
                 uri(
                     "https://gitlab.com/api/v4/groups/" +
-                        "$gitLabGroupId/-/packages/maven",
+                        "$cartoucheGitLabGroupId/-/packages/maven",
                 )
         }
     }
@@ -231,7 +230,7 @@ subprojects {
                     url =
                         uri(
                             "https://gitlab.com/api/v4/projects/" +
-                                "$gitLabProjectId/packages/maven",
+                                "$cartoucheGitLabProjectId/packages/maven",
                         )
                     credentials(HttpHeaderCredentials::class) {
                         name = gitLabTokenHeader

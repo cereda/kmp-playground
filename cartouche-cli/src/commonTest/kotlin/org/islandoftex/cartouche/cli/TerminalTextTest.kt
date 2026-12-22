@@ -16,6 +16,44 @@ class TerminalTextTest {
     }
 
     @Test
+    fun `visible width measures terminal columns for unicode graphemes`() {
+        assertEquals(1, TerminalText.visibleWidth("e\u0301"))
+        assertEquals(2, TerminalText.visibleWidth("漢"))
+        assertEquals(4, TerminalText.visibleWidth("A漢B"))
+        assertEquals(2, TerminalText.visibleWidth("😀"))
+        assertEquals(2, TerminalText.visibleWidth("👨‍👩‍👧"))
+        assertEquals(2, TerminalText.visibleWidth("🇧🇷"))
+        assertEquals(2, TerminalText.visibleWidth("\u001B[36m漢\u001B[0m"))
+        assertEquals(3, TerminalText.visibleWidth("e\u0301漢"))
+    }
+
+    @Test
+    fun `wrapping keeps unicode grapheme clusters intact`() {
+        assertEquals(listOf("漢", "字"), TerminalText.wrap("漢字", 2))
+        assertEquals(listOf("a", "漢", "b"), TerminalText.wrap("a漢b", 2))
+        assertEquals(listOf("e\u0301", "x"), TerminalText.wrap("e\u0301x", 1))
+        assertEquals(listOf("👨‍👩‍👧", "x"), TerminalText.wrap("👨‍👩‍👧x", 2))
+        assertEquals(listOf("🇧🇷", "x"), TerminalText.wrap("🇧🇷x", 2))
+        assertEquals(listOf("漢"), TerminalText.wrap("漢", 1))
+        val styled = TerminalText.wrap("\u001B[31m漢字\u001B[0m", 2)
+        assertEquals(
+            listOf("\u001B[31m漢\u001B[0m", "\u001B[31m字\u001B[0m"),
+            styled,
+        )
+    }
+
+    @Test
+    fun `hanging indent aligns unicode prefixes by columns`() {
+        val rendered =
+            TerminalText.wrapWithHangingIndent(
+                prefix = "意: ",
+                payload = "漢字漢字",
+                width = 8,
+            )
+        assertEquals(expected = "意: 漢字\n    漢字", actual = rendered)
+    }
+
+    @Test
     fun `wrapping handles empty and sequence-only text`() {
         assertEquals(listOf(""), TerminalText.wrap("", 10))
         val onlySequence = "\u001B[31m\u001B[0m"

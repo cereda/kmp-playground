@@ -29,10 +29,12 @@ internal object TerminalText {
             if (text[index] == '\n') {
                 maximum = maxOf(maximum, width)
                 width = 0
+                index += 1
             } else {
-                width += 1
+                val end = TerminalWidth.nextBoundary(text, index)
+                width += TerminalWidth.clusterWidth(text, index, end)
+                index = end
             }
-            index += 1
         }
         return maxOf(maximum, width)
     }
@@ -151,7 +153,7 @@ internal object TerminalText {
 
     private data class Glyph(
         val prefix: String,
-        val char: Char,
+        val text: String,
     )
 
     private data class ParsedGlyphs(
@@ -183,13 +185,20 @@ internal object TerminalText {
                     continue
                 }
             }
+            val end =
+                if (text[index] == '\n') {
+                    index + 1
+                } else {
+                    TerminalWidth.nextBoundary(text, index)
+                }
+            val glyph = text.substring(index, end)
             if (pending.isNotEmpty()) {
-                glyphs += Glyph(pending.toString(), text[index])
+                glyphs += Glyph(pending.toString(), glyph)
                 pending.clear()
             } else {
-                glyphs += Glyph("", text[index])
+                glyphs += Glyph("", glyph)
             }
-            index += 1
+            index = end
         }
         return ParsedGlyphs(glyphs, pending.toString())
     }
@@ -212,24 +221,25 @@ internal object TerminalText {
         }
 
         glyphs.forEach { glyph ->
-            if (glyph.char == '\n') {
+            if (glyph.text == "\n") {
                 trailing.append(glyph.prefix)
                 flush()
                 return@forEach
             }
-            if (visible == width && glyph.char == ' ') {
+            val glyphWidth = TerminalWidth.textWidth(glyph.text)
+            if (glyph.text == " " && visible + glyphWidth > width) {
                 trailing.append(glyph.prefix)
                 flush(wrapped = true)
                 return@forEach
             }
-            if (visible == width) {
+            if (visible + glyphWidth > width && current.isNotEmpty()) {
                 var spaceIndex = -1
                 var separatorIndex = -1
                 current.forEachIndexed { index, item ->
                     if (index > 0) {
-                        when (item.char) {
-                            ' ' -> spaceIndex = index
-                            '/', '\\' -> separatorIndex = index
+                        when (item.text) {
+                            " " -> spaceIndex = index
+                            "/", "\\" -> separatorIndex = index
                         }
                     }
                 }
@@ -240,7 +250,7 @@ internal object TerminalText {
                         lines += WrappedLine(head, trailing.toString(), wrapped = true)
                         trailing.clear()
                         current = tail
-                        visible = tail.size
+                        visible = glyphsWidth(tail)
                     }
 
                     spaceIndex > 0 -> {
@@ -251,7 +261,7 @@ internal object TerminalText {
                         lines += WrappedLine(head, trailing.toString(), wrapped = true)
                         trailing.clear()
                         current = tail
-                        visible = tail.size
+                        visible = glyphsWidth(tail)
                     }
 
                     else -> {
@@ -263,7 +273,7 @@ internal object TerminalText {
                 }
             }
             current += glyph
-            visible += 1
+            visible += glyphWidth
         }
 
         if (current.isNotEmpty() || lines.isEmpty()) {
@@ -271,6 +281,8 @@ internal object TerminalText {
         }
         return lines
     }
+
+    private fun glyphsWidth(glyphs: List<Glyph>): Int = glyphs.sumOf { glyph -> TerminalWidth.textWidth(glyph.text) }
 
     private fun renderLines(
         lines: List<WrappedLine>,
@@ -285,7 +297,7 @@ internal object TerminalText {
             }
             line.glyphs.forEach { glyph ->
                 appendSequences(glyph.prefix, builder, state)
-                builder.append(glyph.char)
+                builder.append(glyph.text)
             }
             appendSequences(line.trailing, builder, state)
             if (index == lines.lastIndex) {

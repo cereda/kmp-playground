@@ -28,28 +28,48 @@ import platform.windows.STD_INPUT_HANDLE
 import platform.windows.STD_OUTPUT_HANDLE
 import platform.windows.SetConsoleMode
 
+internal fun windowsRawInputMode(original: UInt): UInt =
+    (
+        original and
+            (ENABLE_ECHO_INPUT or ENABLE_LINE_INPUT or ENABLE_PROCESSED_INPUT)
+                .toUInt()
+                .inv()
+    ) or ENABLE_VIRTUAL_TERMINAL_INPUT_MODE
+
+internal fun windowsVtOutputMode(original: UInt): UInt = original or ENABLE_VIRTUAL_TERMINAL_PROCESSING_MODE
+
+private class SavedConsoleModes(
+    val input: UInt,
+    val output: UInt,
+)
+
 private object MingwReplTerminal : ReplTerminal {
     override fun enableRawMode(): ReplRawState? =
         memScoped {
-            val mode = alloc<DWORDVar>()
-            if (GetConsoleMode(stdInput(), mode.ptr) == 0) {
+            val inputMode = alloc<DWORDVar>()
+            val outputMode = alloc<DWORDVar>()
+            if (GetConsoleMode(stdInput(), inputMode.ptr) == 0) {
                 return null
             }
-            val original = mode.value
-            val raw =
-                original and
-                    (ENABLE_ECHO_INPUT or ENABLE_LINE_INPUT or ENABLE_PROCESSED_INPUT)
-                        .toUInt()
-                        .inv()
-            if (SetConsoleMode(stdInput(), raw) == 0) {
+            if (GetConsoleMode(stdOutput(), outputMode.ptr) == 0) {
                 return null
             }
-            ReplRawState(original)
+            val originalInput = inputMode.value
+            val originalOutput = outputMode.value
+            if (SetConsoleMode(stdInput(), windowsRawInputMode(originalInput)) == 0) {
+                return null
+            }
+            if (SetConsoleMode(stdOutput(), windowsVtOutputMode(originalOutput)) == 0) {
+                SetConsoleMode(stdInput(), originalInput)
+                return null
+            }
+            ReplRawState(SavedConsoleModes(originalInput, originalOutput))
         }
 
     override fun restore(state: ReplRawState) {
-        val original = state.handle as? UInt ?: return
-        SetConsoleMode(stdInput(), original)
+        val saved = state.handle as? SavedConsoleModes ?: return
+        SetConsoleMode(stdInput(), saved.input)
+        SetConsoleMode(stdOutput(), saved.output)
     }
 
     override fun readByte(): Int {
@@ -84,6 +104,9 @@ private object MingwReplTerminal : ReplTerminal {
     private const val BYTE_MASK = 0xFF
     private const val DEFAULT_WIDTH = 80
 }
+
+private const val ENABLE_VIRTUAL_TERMINAL_PROCESSING_MODE: UInt = 0x0004u
+private const val ENABLE_VIRTUAL_TERMINAL_INPUT_MODE: UInt = 0x0200u
 
 private fun stdInput(): CPointer<out CPointed>? = GetStdHandle(STD_INPUT_HANDLE)
 

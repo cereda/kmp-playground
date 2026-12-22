@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+* Updated JNA from 5.14.0 to 5.19.1 for the JVM CLI's Windows console codepage integration, and replaced the configurable GitLab group and project identifiers in `gradle.properties` with fixed build-script constants.
+* `cache status` documentation now defines `available` as a resolved nonblank default cache root; writability and lock failures continue to degrade safely at operation time without changing reported availability.
+
+### Fixed
+
+* CLI argument preprocessing now preserves option values verbatim when they resemble package, module, or environment flags, including separated values of `--tex-option` and `--editor-argument`.
+* Terminal presentation and the shared REPL line editor now measure visible terminal columns for Unicode grapheme clusters, keeping wide, combining, emoji, flag, and joined sequences intact through wrapping, cursor placement, editing, transpose, and word operations.
+* Native POSIX REPL raw mode now saves and restores the complete terminal settings, including `VMIN` and `VTIME`; the native Windows REPL enables and restores virtual-terminal input and output processing and falls back to the plain line reader when unsupported.
+* Corrected `TreasureMapInspectionCache.prune()` documentation to match its schema, key/payload, and file-stamp cleanup behavior.
+
+## [0.23.0] - 2026-12-21
+
 ### Added
 
 * Interactive `cartouche repl` line editing and in-memory history in the shared KMP CLI. Left/right arrows and Home/End move the cursor, Backspace/Delete and common line-editing controls edit the current line, and Up/Down walk up to 100 submitted non-empty lines with consecutive duplicate suppression and draft preservation. History is session-local and never persisted, Tab completion is not provided, raw terminal mode is restored on every exit path, and piped, redirected, or scripted REPL sessions keep their existing headless behavior.
@@ -326,7 +340,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 * Initial unified `InspectionSession` -> `Query` -> `QueryResult` API with target-scoped DSL, Plain TeX and LaTeX support, the transitional `texdef` backend, and the first-party TeX-engine backend.
 
-[Unreleased]: https://gitlab.com/islandoftex/libraries/cartouche/compare/v0.22.0...main
+[Unreleased]: https://gitlab.com/islandoftex/libraries/cartouche/compare/v0.23.0...main
+[0.23.0]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.23.0
 [0.22.0]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.22.0
 [0.21.0]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.21.0
 [0.20.0]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.20.0

@@ -133,6 +133,28 @@ class ReplLineEditorControlTest {
     }
 
     @Test
+    fun `unicode display widths position the cursor in terminal columns`() {
+        val wide = FakeReplTerminal(testTyped("漢") + testEnter(), columns = 10)
+        assertEquals(ReplRead.Line("漢"), ReplLineEditor(wide).edit("> "))
+        assertContains(wide.written.toString(), "\u001b[4C")
+
+        val combining = FakeReplTerminal(testTyped("e\u0301") + testEnter(), columns = 10)
+        assertEquals(ReplRead.Line("e\u0301"), ReplLineEditor(combining).edit("> "))
+        assertContains(combining.written.toString(), "\u001b[3C")
+
+        val wrapped = FakeReplTerminal(testTyped("漢字漢") + testEnter(), columns = 8)
+        assertEquals(ReplRead.Line("漢字漢"), ReplLineEditor(wrapped).edit("> "))
+        assertContains(wrapped.written.toString(), "\u001b[1A")
+        assertContains(wrapped.written.toString(), "\u001b[1B")
+
+        val wrappedCursor = FakeReplTerminal(testTyped("漢字漢a") + testEnter(), columns = 8)
+        assertEquals(ReplRead.Line("漢字漢a"), ReplLineEditor(wrappedCursor).edit("> "))
+        assertContains(wrappedCursor.written.toString(), "\u001b[1A")
+        assertContains(wrappedCursor.written.toString(), "\u001b[1C")
+        assertContains(wrappedCursor.written.toString(), "\u001b[1B")
+    }
+
+    @Test
     fun `wrapped lines repaint and reposition the cursor`() {
         val wrapped =
             FakeReplTerminal(
@@ -166,6 +188,39 @@ class ReplLineEditorControlTest {
                 testTyped("a😀") + testArrowLeft() + testKeys(127) + testEnter(),
             )
         assertEquals(ReplRead.Line("😀"), ReplLineEditor(surrogate).edit("> "))
+
+        val combining =
+            FakeReplTerminal(
+                testTyped("e\u0301x") +
+                    testArrowLeft() +
+                    testKeys(127) +
+                    testEnter(),
+            )
+        assertEquals(ReplRead.Line("x"), ReplLineEditor(combining).edit("> "))
+
+        val transposeEmoji =
+            FakeReplTerminal(
+                testTyped("a😀") + testKeys(20) + testEnter(),
+            )
+        assertEquals(ReplRead.Line("😀a"), ReplLineEditor(transposeEmoji).edit("> "))
+
+        val transposeCombining =
+            FakeReplTerminal(
+                testTyped("e\u0301x") + testKeys(20) + testEnter(),
+            )
+        assertEquals(ReplRead.Line("xe\u0301"), ReplLineEditor(transposeCombining).edit("> "))
+
+        val killCombining =
+            FakeReplTerminal(
+                testTyped("cafe\u0301") + testKeys(23) + testEnter(),
+            )
+        assertEquals(ReplRead.Line(""), ReplLineEditor(killCombining).edit("> "))
+
+        val killAstralWord =
+            FakeReplTerminal(
+                testTyped("a𐐀") + testKeys(23) + testEnter(),
+            )
+        assertEquals(ReplRead.Line(""), ReplLineEditor(killAstralWord).edit("> "))
 
         listOf(
             listOf(0x80),
