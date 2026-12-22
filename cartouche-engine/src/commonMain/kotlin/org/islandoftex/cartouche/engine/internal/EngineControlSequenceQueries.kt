@@ -224,14 +224,14 @@ internal class EngineControlSequenceQueries(
         parsed: EngineParsedOutput,
         execution: EngineExecution,
     ): EngineInspectionOutcome<OriginAndSource> {
-        val failure = sourceFailure(originQuery, parsed, resolution, execution)
-        if (failure != null) {
-            return EngineInspectionOutcome.Success(
-                OriginAndSource(
-                    origin = failure,
-                    source = failure.withQuery(sourceQuery),
-                ),
-            )
+        initialOriginAndSource(
+            originQuery = originQuery,
+            sourceQuery = sourceQuery,
+            resolution = resolution,
+            parsed = parsed,
+            execution = execution,
+        )?.let { result ->
+            return EngineInspectionOutcome.Success(result)
         }
         val locator = sourceLocator(resolution)
         val location = locateDefinition(session, originQuery, resolution, locator, execution)
@@ -271,6 +271,38 @@ internal class EngineControlSequenceQueries(
             }
         return EngineInspectionOutcome.Success(OriginAndSource(origin = origin, source = source))
     }
+
+    @Suppress("LongParameterList")
+    private fun initialOriginAndSource(
+        originQuery: Query.Origin,
+        sourceQuery: Query.Source,
+        resolution: EngineAssetResolution,
+        parsed: EngineParsedOutput,
+        execution: EngineExecution,
+    ): OriginAndSource? {
+        val failure = sourceFailure(originQuery, parsed, resolution, execution)
+        if (failure != null) {
+            return OriginAndSource(
+                origin = failure,
+                source = failure.withQuery(sourceQuery),
+            )
+        }
+        return primitiveOriginAndSource(originQuery, sourceQuery, parsed)
+    }
+
+    private fun primitiveOriginAndSource(
+        originQuery: Query.Origin,
+        sourceQuery: Query.Source,
+        parsed: EngineParsedOutput,
+    ): OriginAndSource? =
+        if (parsed.meaning == "\\${originQuery.controlSequence.name}") {
+            OriginAndSource(
+                origin = definitionNotFound(originQuery),
+                source = definitionNotFound(sourceQuery),
+            )
+        } else {
+            null
+        }
 
     private fun sourceFailure(
         query: Query<*>,

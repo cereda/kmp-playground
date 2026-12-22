@@ -120,7 +120,7 @@ internal class MordantRichRenderer(
                     }
                 }
                 if (context != null) {
-                    append(renderSourceContext(context, excerpt))
+                    append(renderSourceContext(context, excerpt, theme.contentWidth()))
                 } else {
                     append(theme.dim(excerpt.text))
                 }
@@ -437,9 +437,10 @@ internal class MordantRichRenderer(
             is FactResult.Success -> {
                 PanelRow(
                     key = "${glyphs.success} $label",
-                    value = sourceFactValue(fact.value),
+                    value = "",
                     keyStyle = theme.labelStyle,
                     pathLocation = fact.value.location,
+                    sourceExcerpt = fact.value,
                 )
             }
 
@@ -468,13 +469,21 @@ internal class MordantRichRenderer(
             }
         }
 
-    private fun sourceFactValue(excerpt: SourceExcerpt): String {
+    private fun sourceValueLines(
+        excerpt: SourceExcerpt,
+        width: Int,
+    ): List<String> {
         val context = sourceContext(excerpt)
         return if (context != null) {
-            renderSourceContext(context, excerpt)
+            renderSourceContextLines(context, excerpt, width)
         } else {
-            excerpt.text.lines().joinToString("\n") { line ->
-                theme.dim("${glyphs.verticalBar} $line")
+            val prefix = "${glyphs.verticalBar} "
+            val continuation = " ".repeat(TerminalText.visibleWidth(prefix))
+            val available = (width - TerminalText.visibleWidth(prefix)).coerceAtLeast(1)
+            excerpt.text.lines().flatMap { line ->
+                TerminalText.wrap(line, available).mapIndexed { index, part ->
+                    theme.dim((if (index == 0) prefix else continuation) + part)
+                }
             }
         }
     }
@@ -487,14 +496,24 @@ internal class MordantRichRenderer(
     private fun renderSourceContext(
         context: SourceContext,
         excerpt: SourceExcerpt,
-    ): String {
-        val location = excerpt.location ?: return theme.dim(excerpt.text)
+        width: Int,
+    ): String = renderSourceContextLines(context, excerpt, width).joinToString("\n")
+
+    private fun renderSourceContextLines(
+        context: SourceContext,
+        excerpt: SourceExcerpt,
+        width: Int,
+    ): List<String> {
+        val location = excerpt.location ?: return excerpt.text.lines()
         val excerptLines = excerpt.text.lines()
         val lastNumber = location.line + excerptLines.size - 1
-        val width =
+        val numberWidth =
             maxOf(lastNumber, context.before.lastOrNull()?.number ?: 0, context.after.lastOrNull()?.number ?: 0)
                 .toString()
                 .length
+        val markerWidth = TerminalWidth.textWidth(glyphs.definingLine)
+        val continuationPrefix =
+            " ".repeat(markerWidth + numberWidth + 2) + "${glyphs.verticalBar} "
         val lines = mutableListOf<String>()
 
         fun addLine(
@@ -502,13 +521,18 @@ internal class MordantRichRenderer(
             text: String,
             defining: Boolean,
         ) {
-            val marker = if (defining) ">" else " "
-            val numberText = number?.toString()?.padStart(width) ?: " ".repeat(width)
-            val rendered = "$marker $numberText ${glyphs.verticalBar} $text"
-            lines += if (defining) theme.accent(rendered) else theme.dim(rendered)
+            val marker = if (defining) glyphs.definingLine else " ".repeat(markerWidth)
+            val numberText = number?.toString()?.padStart(numberWidth) ?: " ".repeat(numberWidth)
+            val prefix = "$marker $numberText ${glyphs.verticalBar} "
+            val available = (width - TerminalText.visibleWidth(prefix)).coerceAtLeast(1)
+            val style: (String) -> String = if (defining) theme::accent else theme::dim
+            TerminalText.wrap(text, available).forEachIndexed { index, part ->
+                val linePrefix = if (index == 0) prefix else continuationPrefix
+                lines += style(linePrefix + part)
+            }
         }
         if (context.ellipsisBefore) {
-            lines += theme.dim("  ${" ".repeat(width)} ${glyphs.verticalBar} ...")
+            addLine(null, "...", defining = false)
         }
         context.before.forEach { line -> addLine(line.number, line.text, defining = false) }
         excerptLines.forEachIndexed { index, line ->
@@ -516,9 +540,9 @@ internal class MordantRichRenderer(
         }
         context.after.forEach { line -> addLine(line.number, line.text, defining = false) }
         if (context.ellipsisAfter) {
-            lines += theme.dim("  ${" ".repeat(width)} ${glyphs.verticalBar} ...")
+            addLine(null, "...", defining = false)
         }
-        return lines.joinToString("\n")
+        return lines
     }
 
     private fun titleWithStatus(
@@ -563,8 +587,12 @@ internal class MordantRichRenderer(
                             add(theme.path(part, location.file, dim = true))
                         }
                     }
-                    if (row.value.isNotEmpty()) {
-                        addAll(TerminalText.wrap(row.value, valueWidth))
+                    row.sourceExcerpt?.let { excerpt ->
+                        addAll(sourceValueLines(excerpt, valueWidth))
+                    } ?: run {
+                        if (row.value.isNotEmpty()) {
+                            addAll(TerminalText.wrap(row.value, valueWidth))
+                        }
                     }
                     if (isEmpty()) {
                         add("")
@@ -604,6 +632,7 @@ internal class MordantRichRenderer(
         val value: String,
         val keyStyle: TextStyle,
         val pathLocation: SourceLocation? = null,
+        val sourceExcerpt: SourceExcerpt? = null,
     )
 
     private companion object {

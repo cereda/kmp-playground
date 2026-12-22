@@ -1130,8 +1130,9 @@ ruled definition tables, status glyphs, clickable paths, a braille spinner with
 ASCII fallback, Unicode arrows, and continuation markers on wrapped simple
 results. Paths prefer `/` and `\` break points and keep `file:line` together.
 Interactive source excerpts add two lines before and three lines after the
-defining line, mark the defining line with `>`, and show `...` when surrounding
-lines are truncated; unavailable, mismatched, or oversized files fall back to
+defining line, mark the defining line with `▸` (`>` in ASCII mode), and show
+`...` when surrounding lines are truncated; unavailable, mismatched, or
+oversized files fall back to
 the exact backend excerpt. This context is presentation-only and never changes
 API excerpts, JSON, non-interactive text, or `definitions --detail full`.
 Non-interactive text and JSON retain their stable forms.

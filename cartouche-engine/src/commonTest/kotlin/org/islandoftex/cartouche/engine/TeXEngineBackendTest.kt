@@ -958,6 +958,20 @@ class TeXEngineBackendTest {
     }
 
     @Test
+    fun `a primitive source is not found even when a nested definition exists`() {
+        val fixture = fixture()
+        fixture.runner.meaningText = "\\par"
+        fixture.fileSystem.files["/tex/plain.tex"] =
+            "\\def\\helper{\\def\\par{body}}\n"
+        val query = query("par", QueryKind.SOURCE)
+
+        val result = fixture.backend.execute(session(TeXTarget.Plain()), query)
+
+        val failure = assertIs<QueryResult.Failure>(result)
+        assertEquals(InspectionFailureKind.NOT_FOUND, failure.diagnostic.kind)
+    }
+
+    @Test
     fun `a process-boundary failure remains exceptional`() {
         val fixture = fixture()
         fixture.runner.processFailure = ProcessException("the boundary broke")

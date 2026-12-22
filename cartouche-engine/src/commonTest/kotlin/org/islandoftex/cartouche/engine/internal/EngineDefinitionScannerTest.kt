@@ -528,11 +528,12 @@ class EngineDefinitionScannerTest {
                 "malformed",
                 "0",
                 encodeEngineProbeValues(listOf("first", "0")),
-                encodeEngineProbeValues(listOf("first", "not-a-number", "0")),
-                encodeEngineProbeValues(listOf("first", "-1", "0")),
-                encodeEngineProbeValues(listOf("first", "1", "0")),
-                encodeEngineProbeValues(listOf("first", "3", "3")),
-                encodeEngineProbeValues(listOf(" ", "0", "0")),
+                encodeEngineProbeValues(listOf("first", "not-a-number", "0", "0")),
+                encodeEngineProbeValues(listOf("first", "-1", "0", "0")),
+                encodeEngineProbeValues(listOf("first", "1", "0", "0")),
+                encodeEngineProbeValues(listOf("first", "3", "3", "0")),
+                encodeEngineProbeValues(listOf(" ", "0", "0", "0")),
+                encodeEngineProbeValues(listOf("first", "0", "0", "invalid")),
                 "x".repeat(SOURCE_INDEX_MAX_CHARS + 1),
             )
 

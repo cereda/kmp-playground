@@ -355,6 +355,34 @@ class TexdefOutputParserLookupTest {
     }
 
     @Test
+    fun `a headerless source answer that repeats a macro meaning is not found`() {
+        val result =
+            parse(
+                request("par", TestKind.SOURCE),
+                standardOutput =
+                    "\\par:\n" +
+                        "\\protected\\long macro:->\\scan_stop: \\mode_if_horizontal:TF " +
+                        "{\\tex_par:D}\n\n",
+            )
+
+        val failure = assertIs<QueryResult.Failure>(result)
+        assertEquals(InspectionFailureKind.NOT_FOUND, failure.diagnostic.kind)
+        assertTrue(failure.diagnostic.message.contains("did not report source"))
+    }
+
+    @Test
+    fun `a headerless source answer that repeats a primitive name is not found`() {
+        val result =
+            parse(
+                request("par", TestKind.SOURCE),
+                standardOutput = "\\par:\n\\par\n\n",
+            )
+
+        val failure = assertIs<QueryResult.Failure>(result)
+        assertEquals(InspectionFailureKind.NOT_FOUND, failure.diagnostic.kind)
+    }
+
+    @Test
     fun `source output without metadata is malformed`() {
         val result =
             parse(

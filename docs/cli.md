@@ -146,6 +146,7 @@ their structured wrapping, and JSON is never wrapped.
 | Panel corners and vertical border | `╭ ╮ ╰ ╯ │` | `+ + + + \|` |
 | Horizontal rule and table rule | `─` | `-` |
 | Source quote bar | `│` | `\|` |
+| Defining source line marker | `▸` | `>` |
 | Success / failure / partial / unsupported / not applicable | `✓` / `✗` / `⚠` / `◌` / `∅` | `+` / `x` / `!` / `-` / `-` |
 
 In interactive text mode, the presentation is richer while non-interactive
@@ -168,9 +169,12 @@ text keeps its stable script form and JSON keeps its versioned schema:
   cited file without changing `SourceExcerpt`: when the file is readable, within
   the size bound, and still matches the recovered excerpt, they show two lines
   before and three lines after the defining line, mark the defining line with
-  `>`, and show `...` when surrounding lines are truncated. File reads are
-  cached per file up to a bounded number of files; unavailable, mismatched, or
-  oversized files fall back to the exact backend excerpt. This context is
+  `▸` (or `>` in ASCII mode), and show `...` when surrounding lines are
+  truncated. Long context lines
+  wrap with their line-number gutter preserved on continuation lines. File
+  reads are cached per file up to a bounded number of files; unavailable,
+  mismatched, or oversized files fall back to the exact backend excerpt. This
+  context is
   interactive presentation only and does not affect JSON, non-interactive text,
   `definitions --detail full`, or `texdef` parity.
 - `definitions` renders ruled multi-column tables with only a header underline

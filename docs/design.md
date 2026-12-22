@@ -987,6 +987,8 @@ Constraints that shape the adapter are:
 13. ConTeXt is not supported by the transitional backend. A ConTeXt request is
     rejected before any command is constructed or started; callers use the
     first-party engine backend instead.
+14. A headerless source answer that only repeats a control sequence's meaning
+    is not treated as a source excerpt; it is reported as `NOT_FOUND`.
 
 ### Clean-room boundary
 
@@ -1036,7 +1038,10 @@ Origin and source discovery combine `filehook`/`currfile` origin reporting,
 the TeX recorder file, every-file meaning changes, and focused source
 scanning for LaTeX targets. The format source is searched before recorder
 inputs, and recorder inputs retain their load order. Within one file, the
-earliest textual definition wins. For ConTeXt targets, the candidate source
+earliest top-level textual definition wins; definitions nested inside another
+recognized definition's replacement body are ignored. Top-level alias
+declarations such as `\cs_set_eq:NN` remain valid source locations. For ConTeXt
+targets, the candidate source
 order is selected modules and environment files in caller order, dynamically
 loaded source files parsed from LMTX `open source` diagnostics in load order,
 caller-provided context ranges in the generated document, and finally preloaded
@@ -1401,7 +1406,9 @@ headings, clickable paths, status glyphs, and compact failure panels rendered
 once with their result order. Interactive source excerpts may read the cited
 source file from the host filesystem, bounded by file size and cached per file:
 when the recovered excerpt matches the file, they show two lines before and
-three lines after the defining line, mark the defining line with `>`, and use
+three lines after the defining line, mark the defining line with `▸` (`>` in
+ASCII mode), wrap long lines while preserving the line-number gutter on
+continuation lines, and use
 `...` when surrounding lines are truncated. Unavailable, mismatched, or
 oversized files fall back to the exact backend excerpt. This context is
 presentation-only and does not alter `SourceExcerpt`, JSON, non-interactive

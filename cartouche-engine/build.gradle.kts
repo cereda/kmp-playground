@@ -147,13 +147,6 @@ kotlin {
         }
     }
 
-    // Compile the installed-TeX contract source in the ordinary, TeX-free
-    // lifecycle so warning and compatibility checks cover it. Only its test
-    // execution remains outside that lifecycle.
-    tasks.named("allTests") {
-        dependsOn(contractTestCompilation.compileTaskProvider)
-    }
-
     tasks.register<JavaExec>("generateTexEngineAssets") {
         group = "verification"
         description = "Generates review candidates from installed TeX engines."
@@ -210,8 +203,14 @@ kotlin {
             }
         }
 
+    // Compile the installed-TeX contract source in the ordinary, TeX-free
+    // lifecycle so warning and compatibility checks cover it. Only its test
+    // execution remains outside that lifecycle.
     tasks.named("allTests") {
-        dependsOn(verifyTexEngineAssetGeneratorOutputPlacement)
+        dependsOn(
+            contractTestCompilation.compileTaskProvider,
+            verifyTexEngineAssetGeneratorOutputPlacement,
+        )
     }
 }
 

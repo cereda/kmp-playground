@@ -168,6 +168,27 @@ class EngineSourceLocatorTest {
     }
 
     @Test
+    fun `a nested local definition does not shadow a top-level LaTeX alias`() {
+        val fileSystem = FakeEngineFileSystem()
+        fileSystem.files["/tex/latex.ltx"] =
+            "\\protected\\long\\def\\typeout#1{\\begingroup\n" +
+            "  \\def\\par{^^J^^J}%\n" +
+            "  \\endgroup}\n" +
+            "\\cs_set_eq:NN \\par \\para_end:\n"
+        val location =
+            locate(
+                fileSystem = fileSystem,
+                controlSequenceName = "par",
+                originFile = null,
+                formatSourcePath = "/tex/latex.ltx",
+            )
+
+        assertEquals("/tex/latex.ltx", location?.path)
+        assertEquals(4, location?.line)
+        assertEquals("\\cs_set_eq:NN \\par \\para_end:", location?.excerpt)
+    }
+
+    @Test
     fun `a unique recorder definition is the conservative fallback`() {
         val fileSystem = FakeEngineFileSystem()
         fileSystem.files["/tex/package.sty"] = "\\newcommand\\answer{42}\n"

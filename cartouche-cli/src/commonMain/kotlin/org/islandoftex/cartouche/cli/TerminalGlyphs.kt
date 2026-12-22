@@ -17,6 +17,7 @@ internal class TerminalGlyphs(
     val spinnerFrames: String = if (unicode) BRAILLE_SPINNER_FRAMES else ASCII_SPINNER_FRAMES
     val horizontalRule: String = if (unicode) "─" else "-"
     val verticalBar: String = if (unicode) "│" else "|"
+    val definingLine: String = if (unicode) "▸" else ">"
     val topLeft: String = if (unicode) "╭" else "+"
     val topRight: String = if (unicode) "╮" else "+"
     val bottomLeft: String = if (unicode) "╰" else "+"
@@ -36,7 +37,7 @@ internal class TerminalGlyphs(
 
         /** The complete Unicode vocabulary used to probe terminal encoding. */
         const val UNICODE_GLYPH_PROBE: String =
-            "→↵✗⚠◌∅✓⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏─│╭╮╰╯"
+            "→↵✗⚠◌∅✓⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏─│▸╭╮╰╯"
 
         /** Returns the glyph set for the resolved Unicode availability. */
         fun forUnicode(unicode: Boolean): TerminalGlyphs = TerminalGlyphs(unicode)

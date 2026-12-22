@@ -7,6 +7,7 @@ coroutines-version = "1.11.0"
 detekt-version = "1.23.8"
 dokka-version = "2.3.1"
 homeport-version = "0.1.0"
+jmh-version = "1.37"
 jna-version = "5.19.1"
 kotlin-version = "2.5.0"
 kover-version = "0.9.11"
@@ -43,8 +44,8 @@ cachemap = { module = "io.github.charlietap:cachemap", version.ref = "cachemap-v
 clikt = { module = "com.github.ajalt.clikt:clikt", version.ref = "clikt-version" }
 homeport = { module = "org.islandoftex:homeport", version.ref = "homeport-version" }
 jna = { module = "net.java.dev.jna:jna", version.ref = "jna-version" }
-jmh-core = { module = "org.openjdk.jmh:jmh-core", version = "1.37" }
-jmh-generator = { module = "org.openjdk.jmh:jmh-generator-annprocess", version = "1.37" }
+jmh-core = { module = "org.openjdk.jmh:jmh-core", version.ref = "jmh-version" }
+jmh-generator = { module = "org.openjdk.jmh:jmh-generator-annprocess", version.ref = "jmh-version" }
 kotlinx-coroutines = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines-version" }
 mordant = { module = "com.github.ajalt.mordant:mordant", version.ref = "mordant-version" }
 okio = { module = "com.squareup.okio:okio", version.ref = "okio-version" }

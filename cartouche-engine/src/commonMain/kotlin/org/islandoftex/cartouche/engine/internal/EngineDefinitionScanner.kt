@@ -96,16 +96,20 @@ internal class EngineDefinitionScanner(
             val source = prepareSource(text)
             val decoded = decodeSourceIndex(cached, source.originalLines.size)
             if (decoded != null) {
-                val match = decoded.firstOrNull { definition -> definition.name == name } ?: return null
+                val match = decoded.preferred(name) ?: return null
                 return buildDefinition(source.originalLines, source.codeLines, absolute, match)
             }
         }
         val scanned = scanMatches(text, ranges = null, targetName = null)
         val indexed = scanned.matches.map { match -> match.definition }
         storeSourceIndex(absolute, indexed)
-        val match = indexed.firstOrNull { definition -> definition.name == name } ?: return null
+        val match = indexed.preferred(name) ?: return null
         return buildDefinition(scanned.originalLines, scanned.codeLines, absolute, match)
     }
+
+    private fun List<IndexedDefinition>.preferred(name: String): IndexedDefinition? =
+        firstOrNull { definition -> definition.name == name && !definition.nested }
+            ?: firstOrNull { definition -> definition.name == name }
 
     private fun scanSource(
         text: String,
@@ -129,7 +133,7 @@ internal class EngineDefinitionScanner(
         targetName: String,
     ): EngineDiscoveredDefinition? {
         val scanned = scanMatches(text, ranges, targetName)
-        val match = scanned.matches.firstOrNull() ?: return null
+        val match = scanned.matches.preferred() ?: return null
         return buildDefinition(
             scanned.originalLines,
             scanned.codeLines,
@@ -146,9 +150,41 @@ internal class EngineDefinitionScanner(
         val source = prepareSource(text)
         val joined = source.codeLines.joinToString("\n")
         val lineStarts = lineStarts(source.codeLines)
-        val discovered = mutableListOf<ScannedMatch>()
+        val discovered = collectCandidateMatches(joined, ranges)
+        val bodySpans = mergeSpans(discovered.mapNotNull { match -> match.bodySpan })
+        val ordered =
+            discovered
+                .filter { match -> targetName == null || match.name == targetName }
+                .distinctBy { match -> match.offset to match.name }
+                .sortedWith(
+                    compareBy<CandidateMatch> { match -> match.offset }
+                        .thenBy { match -> match.order }
+                        .thenBy { match -> match.name },
+                ).map { match ->
+                    ScannedMatch(
+                        definition =
+                            IndexedDefinition(
+                                name = match.name,
+                                startLine = lineIndex(match.offset, lineStarts),
+                                endLine = lineIndex(match.endOffset, lineStarts),
+                                nested = containsOffset(bodySpans, match.offset),
+                            ),
+                        offset = match.offset,
+                        order = match.order,
+                    )
+                }
+        return ScannedSource(source.originalLines, source.codeLines, ordered)
+    }
+
+    private fun List<ScannedMatch>.preferred(): ScannedMatch? = firstOrNull { !it.definition.nested } ?: firstOrNull()
+
+    private fun collectCandidateMatches(
+        code: String,
+        ranges: List<EngineSourceRange>?,
+    ): List<CandidateMatch> {
+        val discovered = mutableListOf<CandidateMatch>()
         definitionPatterns.forEach { pattern ->
-            pattern.regex.findAll(joined).forEach matchLoop@{ match ->
+            pattern.regex.findAll(code).forEach matchLoop@{ match ->
                 val captured = match.groupValues.drop(1)
                 if (captured.all { value -> value.isEmpty() }) {
                     return@matchLoop
@@ -156,39 +192,235 @@ internal class EngineDefinitionScanner(
                 if (!isInRanges(match.range.first, ranges)) {
                     return@matchLoop
                 }
-                if (pattern.directTarget && followsExpandafter(joined, match.range.first)) {
+                if (pattern.directTarget && followsExpandafter(code, match.range.first)) {
                     return@matchLoop
                 }
-                if (pattern.directTarget && isDynamicCsname(joined, match)) {
+                if (pattern.directTarget && isDynamicCsname(code, match)) {
                     return@matchLoop
                 }
                 val names = pattern.names(captured)
-                if (names.isEmpty() || (targetName != null && targetName !in names)) {
+                if (names.isEmpty()) {
                     return@matchLoop
                 }
-                val startLine = lineIndex(match.range.first, lineStarts)
-                val endLine = lineIndex(match.range.last, lineStarts)
+                val bodySpan =
+                    definitionBodySpan(
+                        bodyKind = pattern.bodyKind,
+                        code = code,
+                        startOffset = match.range.last + 1,
+                        maxGroups = pattern.maxBodyGroups,
+                    )
                 names.forEachIndexed { nameIndex, name ->
-                    if (targetName == null || name == targetName) {
-                        discovered +=
-                            ScannedMatch(
-                                definition = IndexedDefinition(name, startLine, endLine),
-                                offset = match.range.first,
-                                order = nameIndex,
-                            )
-                    }
+                    discovered +=
+                        CandidateMatch(
+                            name = name,
+                            offset = match.range.first,
+                            endOffset = match.range.last,
+                            order = nameIndex,
+                            bodySpan = bodySpan,
+                        )
                 }
             }
         }
-        val ordered =
-            discovered
-                .distinctBy { match -> match.offset to match.definition.name }
-                .sortedWith(
-                    compareBy<ScannedMatch> { match -> match.offset }
-                        .thenBy { match -> match.order }
-                        .thenBy { match -> match.definition.name },
+        return discovered
+    }
+
+    private fun definitionBodySpan(
+        bodyKind: DefinitionBodyKind,
+        code: String,
+        startOffset: Int,
+        maxGroups: Int,
+    ): TextSpan? =
+        when (bodyKind) {
+            DefinitionBodyKind.NONE -> {
+                null
+            }
+
+            DefinitionBodyKind.TEX_BODY -> {
+                texBodySpan(code, startOffset)
+            }
+
+            DefinitionBodyKind.GROUPS -> {
+                groupsBodySpan(code, startOffset, maxGroups)
+            }
+        }
+
+    private fun texBodySpan(
+        code: String,
+        startOffset: Int,
+    ): TextSpan? {
+        var index = startOffset
+        val limit = minOf(code.length, startOffset + MAX_BODY_SCAN_CHARS)
+        while (index < limit) {
+            when (code[index]) {
+                '\\' -> {
+                    index += 2
+                }
+
+                '{' -> {
+                    val end = balancedGroupEnd(code, index, '{', '}')
+                    return end?.let { TextSpan(index, it) }
+                }
+
+                else -> {
+                    index += 1
+                }
+            }
+        }
+        return null
+    }
+
+    private fun groupsBodySpan(
+        code: String,
+        startOffset: Int,
+        maxGroups: Int,
+    ): TextSpan? {
+        var state = GroupScanState(cursor = startOffset)
+        while (state.groups < maxGroups) {
+            val next = nextGroupState(code, state) ?: break
+            state = next
+        }
+        return state.span()
+    }
+
+    private fun nextGroupState(
+        code: String,
+        state: GroupScanState,
+    ): GroupScanState? {
+        val cursor = skipWhitespace(code, state.cursor)
+        return if (cursor >= code.length) {
+            null
+        } else {
+            when (code[cursor]) {
+                '[' -> consumeOptionalGroup(code, state, cursor)
+                '{' -> consumeRequiredGroup(code, state, cursor)
+                else -> null
+            }
+        }
+    }
+
+    private fun consumeOptionalGroup(
+        code: String,
+        state: GroupScanState,
+        cursor: Int,
+    ): GroupScanState? =
+        if (state.optionalGroups >= MAX_OPTIONAL_GROUPS) {
+            null
+        } else {
+            balancedGroupEnd(code, cursor, '[', ']')?.let { end ->
+                state.copy(
+                    cursor = end,
+                    optionalGroups = state.optionalGroups + 1,
                 )
-        return ScannedSource(source.originalLines, source.codeLines, ordered)
+            }
+        }
+
+    private fun consumeRequiredGroup(
+        code: String,
+        state: GroupScanState,
+        cursor: Int,
+    ): GroupScanState? =
+        balancedGroupEnd(code, cursor, '{', '}')?.let { end ->
+            state.copy(
+                cursor = end,
+                groups = state.groups + 1,
+                firstStart = state.firstStart ?: cursor,
+                lastEnd = end,
+            )
+        }
+
+    private fun balancedGroupEnd(
+        code: String,
+        start: Int,
+        open: Char,
+        close: Char,
+    ): Int? {
+        var depth = 0
+        var index = start
+        while (index < code.length) {
+            when (code[index]) {
+                '\\' -> {
+                    index += 2
+                }
+
+                open -> {
+                    depth += 1
+                    index += 1
+                }
+
+                close -> {
+                    depth -= 1
+                    if (depth == 0) {
+                        return index + 1
+                    }
+                    index += 1
+                }
+
+                else -> {
+                    index += 1
+                }
+            }
+        }
+        return null
+    }
+
+    private fun skipWhitespace(
+        code: String,
+        start: Int,
+    ): Int {
+        var index = start
+        while (index < code.length && code[index].isWhitespace()) {
+            index += 1
+        }
+        return index
+    }
+
+    private fun mergeSpans(spans: List<TextSpan>): List<TextSpan> {
+        if (spans.isEmpty()) {
+            return emptyList()
+        }
+        val sorted = spans.sortedBy { span -> span.start }
+        val merged = mutableListOf<TextSpan>()
+        var current = sorted.first()
+        sorted.drop(1).forEach { span ->
+            if (span.start < current.endExclusive) {
+                current =
+                    TextSpan(
+                        start = current.start,
+                        endExclusive = maxOf(current.endExclusive, span.endExclusive),
+                    )
+            } else {
+                merged += current
+                current = span
+            }
+        }
+        merged += current
+        return merged
+    }
+
+    private fun containsOffset(
+        spans: List<TextSpan>,
+        offset: Int,
+    ): Boolean {
+        var low = 0
+        var high = spans.lastIndex
+        while (low <= high) {
+            val middle = (low + high) ushr 1
+            val span = spans[middle]
+            when {
+                offset < span.start -> {
+                    high = middle - 1
+                }
+
+                offset >= span.endExclusive -> {
+                    low = middle + 1
+                }
+
+                else -> {
+                    return true
+                }
+            }
+        }
+        return false
     }
 
     private fun prepareSource(text: String): PreparedSource {
@@ -271,6 +503,7 @@ internal class EngineDefinitionScanner(
             values += definition.name
             values += definition.startLine.toString()
             values += definition.endLine.toString()
+            values += if (definition.nested) NESTED_FLAG else TOP_LEVEL_FLAG
         }
         return encodeEngineProbeValues(values, SOURCE_INDEX_MAX_CHARS)
     }
@@ -293,14 +526,22 @@ internal class EngineDefinitionScanner(
             val name = values[index].takeIf { value -> value.isNotBlank() } ?: return null
             val startLine = values[index + 1].toIntOrNull() ?: return null
             val endLine = values[index + 2].toIntOrNull() ?: return null
+            val nested = decodeNestedFlag(values[index + NESTED_FIELD_OFFSET]) ?: return null
             if (startLine < 0 || endLine < startLine || endLine >= lineCount) {
                 return null
             }
-            definitions += IndexedDefinition(name, startLine, endLine)
+            definitions += IndexedDefinition(name, startLine, endLine, nested)
             index += INDEX_FIELDS
         }
         return definitions
     }
+
+    private fun decodeNestedFlag(value: String): Boolean? =
+        when (value) {
+            TOP_LEVEL_FLAG -> false
+            NESTED_FLAG -> true
+            else -> null
+        }
 
     private fun sourceIndexKey(path: String): String = engineProbeKey(INDEX_KEY, INDEX_VERSION, path)
 
@@ -408,10 +649,42 @@ private data class ScannedMatch(
     val order: Int,
 )
 
+private data class CandidateMatch(
+    val name: String,
+    val offset: Int,
+    val endOffset: Int,
+    val order: Int,
+    val bodySpan: TextSpan?,
+)
+
+private data class TextSpan(
+    val start: Int,
+    val endExclusive: Int,
+)
+
+private data class GroupScanState(
+    val cursor: Int,
+    val groups: Int = 0,
+    val optionalGroups: Int = 0,
+    val firstStart: Int? = null,
+    val lastEnd: Int? = null,
+) {
+    fun span(): TextSpan? {
+        val start = firstStart
+        val end = lastEnd
+        return if (start != null && end != null) {
+            TextSpan(start, end)
+        } else {
+            null
+        }
+    }
+}
+
 private data class IndexedDefinition(
     val name: String,
     val startLine: Int,
     val endLine: Int,
+    val nested: Boolean = false,
 )
 
 private data class ScannedSource(
@@ -426,16 +699,29 @@ private data class PreparedSource(
 )
 
 private const val INDEX_KEY = "source-index"
-private const val INDEX_VERSION = "1"
-private const val INDEX_FIELDS = 3
+private const val INDEX_VERSION = "2"
+private const val INDEX_FIELDS = 4
+private const val NESTED_FIELD_OFFSET = 3
+private const val TOP_LEVEL_FLAG = "0"
+private const val NESTED_FLAG = "1"
+private const val MAX_OPTIONAL_GROUPS = 2
+private const val MAX_BODY_SCAN_CHARS = 1024
 
 /** Maximum persisted source-index size in characters (256 KiB). */
 internal const val SOURCE_INDEX_MAX_CHARS: Int = 256 * 1024
+
+private enum class DefinitionBodyKind {
+    NONE,
+    TEX_BODY,
+    GROUPS,
+}
 
 private data class DefinitionPattern(
     val regex: Regex,
     val names: (List<String>) -> List<String>,
     val directTarget: Boolean = false,
+    val bodyKind: DefinitionBodyKind = DefinitionBodyKind.NONE,
+    val maxBodyGroups: Int = 0,
 )
 
 private val definitionPatterns =
@@ -448,6 +734,7 @@ private val definitionPatterns =
                 ),
             names = { captured -> listOf(capturedName(captured)) },
             directTarget = true,
+            bodyKind = DefinitionBodyKind.TEX_BODY,
         ),
         DefinitionPattern(
             regex =
@@ -459,11 +746,32 @@ private val definitionPatterns =
             regex =
                 Regex(
                     "\\\\(?:newcommand|renewcommand|providecommand|DeclareRobustCommand|" +
-                        "NewDocumentCommand|RenewDocumentCommand|ProvideDocumentCommand|" +
+                        "DeclareMathOperator)" +
+                        "\\*?\\s*(?:\\\\$DIRECT_TARGET|\\{\\s*\\\\([^\\s{},]+)\\s*\\})",
+                ),
+            names = { captured -> listOf(capturedName(captured)) },
+            directTarget = true,
+            bodyKind = DefinitionBodyKind.GROUPS,
+            maxBodyGroups = 1,
+        ),
+        DefinitionPattern(
+            regex =
+                Regex(
+                    "\\\\(?:NewDocumentCommand|RenewDocumentCommand|ProvideDocumentCommand|" +
                         "DeclareDocumentCommand|NewExpandableDocumentCommand|" +
                         "RenewExpandableDocumentCommand|ProvideExpandableDocumentCommand|" +
-                        "DeclareExpandableDocumentCommand|DeclareTextCommand|" +
-                        "DeclareTextFontCommand|DeclareTextFontDefault|DeclareMathOperator|" +
+                        "DeclareExpandableDocumentCommand|DeclareTextCommand)" +
+                        "\\*?\\s*(?:\\\\$DIRECT_TARGET|\\{\\s*\\\\([^\\s{},]+)\\s*\\})",
+                ),
+            names = { captured -> listOf(capturedName(captured)) },
+            directTarget = true,
+            bodyKind = DefinitionBodyKind.GROUPS,
+            maxBodyGroups = 2,
+        ),
+        DefinitionPattern(
+            regex =
+                Regex(
+                    "\\\\(?:DeclareTextFontCommand|DeclareTextFontDefault|" +
                         "DeclareSymbolFont|DeclareMathAlphabet|DeclareRobustFont|" +
                         "DeclarePairedDelimiter|DeclareFixedFont|newfont|newfontfamily)" +
                         "\\*?\\s*(?:\\\\$DIRECT_TARGET|\\{\\s*\\\\([^\\s{},]+)\\s*\\})",
@@ -487,8 +795,17 @@ private val definitionPatterns =
         DefinitionPattern(
             regex =
                 Regex(
-                    "\\\\cs_(?:new|set|define)(?:_(?:protected|eq))?:N" +
+                    "\\\\cs_(?:new|set|define)(?:_protected)?:N" +
                         "(?:pn|N|n|nn|NN)\\s*\\\\([A-Za-z@_]+(?::[A-Za-z@_]+)*)",
+                ),
+            names = { captured -> listOf(capturedName(captured)) },
+            bodyKind = DefinitionBodyKind.TEX_BODY,
+        ),
+        DefinitionPattern(
+            regex =
+                Regex(
+                    "\\\\cs_(?:new|set|define)_eq:NN\\s*" +
+                        "\\\\([A-Za-z@_]+(?::[A-Za-z@_]+)*)",
                 ),
             names = { captured -> listOf(capturedName(captured)) },
         ),
@@ -499,6 +816,7 @@ private val definitionPatterns =
                         "\\\\csname\\s+([^\\s\\\\{}]+)\\s*\\\\endcsname",
                 ),
             names = { captured -> listOf(capturedName(captured)) },
+            bodyKind = DefinitionBodyKind.TEX_BODY,
         ),
         DefinitionPattern(
             regex =
@@ -583,6 +901,8 @@ private val definitionPatterns =
                 val name = capturedName(captured)
                 listOf(name, "end$name")
             },
+            bodyKind = DefinitionBodyKind.GROUPS,
+            maxBodyGroups = 2,
         ),
         DefinitionPattern(
             regex =
@@ -594,6 +914,8 @@ private val definitionPatterns =
                 val name = capturedName(captured)
                 listOf(name, "end$name")
             },
+            bodyKind = DefinitionBodyKind.GROUPS,
+            maxBodyGroups = 3,
         ),
         DefinitionPattern(
             regex =

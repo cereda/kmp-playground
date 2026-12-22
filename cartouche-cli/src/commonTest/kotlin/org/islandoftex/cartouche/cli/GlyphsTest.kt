@@ -21,6 +21,9 @@ class GlyphsTest {
         assertEquals("-", ascii.horizontalRule)
         assertEquals("│", unicode.verticalBar)
         assertEquals("|", ascii.verticalBar)
+        assertEquals("▸", unicode.definingLine)
+        assertEquals(">", ascii.definingLine)
+        assertEquals(1, TerminalWidth.textWidth(unicode.definingLine))
         assertEquals("╭", unicode.topLeft)
         assertEquals("╮", unicode.topRight)
         assertEquals("╰", unicode.bottomLeft)
@@ -50,6 +53,7 @@ class GlyphsTest {
             "⠋",
             "─",
             "│",
+            "▸",
             "╭",
             "╮",
             "╰",

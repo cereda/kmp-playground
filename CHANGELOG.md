@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+* Interactive source context now marks the defining line with `▸` when Unicode glyphs are available, retaining `>` as the ASCII fallback.
+
+### Fixed
+
+* The engine source scanner now ignores definitions nested inside another definition's replacement body, so LaTeX kernel lookups locate the active top-level declaration instead of local temporary redefinitions.
+* The transitional `texdef` backend now reports a headerless meaning-only source answer as `NOT_FOUND` instead of exposing the macro meaning as a source excerpt.
+* Interactive source context panels wrap long source lines with their line-number gutter preserved on continuation lines instead of letting wrapped text spill into the gutter.
+
+## [0.24.1] - 2026-12-22
+
+### Changed
+
+* Simplified the Gradle build configuration without changing published artifacts or targets: duplicate repository declarations and redundant Maven publication wiring were removed, the custom target-version wrapper was replaced with direct compatibility properties, and Kotlin Multiplatform test configuration was consolidated.
+
+## [0.24.0] - 2026-12-22
+
 ### Added
 
 * Terminal presentation and the shared REPL line editor now measure visible terminal columns for Unicode grapheme clusters, keeping wide, combining, emoji, flag, and joined sequences intact through wrapping, cursor placement, editing, transpose, and word operations.
@@ -345,7 +363,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 * Initial unified `InspectionSession` -> `Query` -> `QueryResult` API with target-scoped DSL, Plain TeX and LaTeX support, the transitional `texdef` backend, and the first-party TeX-engine backend.
 
-[Unreleased]: https://gitlab.com/islandoftex/libraries/cartouche/compare/v0.23.0...main
+[Unreleased]: https://gitlab.com/islandoftex/libraries/cartouche/compare/v0.24.1...main
+[0.24.1]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.24.1
+[0.24.0]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.24.0
 [0.23.0]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.23.0
 [0.22.0]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.22.0
 [0.21.0]: https://gitlab.com/islandoftex/libraries/cartouche/-/tags/v0.21.0

@@ -360,6 +360,15 @@ internal object TexdefOutputParser {
                 )
             }
 
+            header == null && isMeaningOnlySource(query, text) -> {
+                failure(
+                    query,
+                    InspectionFailureKind.NOT_FOUND,
+                    "texdef did not report source for '${query.controlSequence.name}'.",
+                    result.exitCode,
+                )
+            }
+
             header != null && (header.line < 1) -> {
                 failure(
                     query,
@@ -385,6 +394,15 @@ internal object TexdefOutputParser {
                 )
             }
         }
+    }
+
+    private fun isMeaningOnlySource(
+        query: Query.Source,
+        text: String,
+    ): Boolean {
+        val trimmed = text.trim()
+        return HEADERLESS_MACRO_MEANING.containsMatchIn(trimmed) ||
+            trimmed == "\\${query.controlSequence.name}"
     }
 
     private fun findSourceHeader(lines: List<String>): SourceHeader? =
@@ -537,5 +555,7 @@ internal object TexdefOutputParser {
     private const val COMPILE_ERROR = "Compile error:"
     private const val NO_VALUE = "Error: Given command sequence does not contain a value."
     private const val ORIGIN_MARKER_SUFFIX = "\"."
+    private val HEADERLESS_MACRO_MEANING =
+        Regex("^(?:\\\\(?:long|outer|protected)\\s*)*macro:->")
     private val SOURCE_HEADER = Regex("^% (.+), line ([0-9]+):$")
 }

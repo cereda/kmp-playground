@@ -19,11 +19,5 @@ dependencyResolutionManagement {
 // The root project owns the build; the published facade lives below.
 rootProject.name = "cartouche-build"
 
-include("cartouche")
-include("cartouche-api")
-include("cartouche-benchmarks")
-include("cartouche-cache")
-include("cartouche-cli")
-include("cartouche-texdef")
-include("cartouche-engine")
-include("cartouche-examples")
+include("cartouche", "cartouche-api", "cartouche-benchmarks", "cartouche-cache")
+include("cartouche-cli", "cartouche-texdef", "cartouche-engine", "cartouche-examples")

@@ -46,40 +46,14 @@ val cartoucheVersion = spotlessChangelog.versionNext
 
 val kotlinCompatibilityVersion =
     providers.gradleProperty("cartouche.target.kotlin").get()
-// Public, immutable GitLab identifiers for Cartouche's package registries.
-val cartoucheGitLabGroupId = "6123324"
+val javaCompatibilityVersion =
+    providers.gradleProperty("cartouche.target.jvm").get().toInt()
+// Public, immutable GitLab identifier for Cartouche's package registry.
 val cartoucheGitLabProjectId = "90259426"
-
-val profiles =
-    VersionProfile(
-        forJava = "cartouche.target.jvm",
-        forKotlin = "cartouche.target.kotlin",
-    )
-
-val publishedModules =
-    setOf(
-        "cartouche",
-        "cartouche-api",
-        "cartouche-cache",
-        "cartouche-texdef",
-        "cartouche-engine",
-    )
 
 allprojects {
     group = "org.islandoftex"
     version = cartoucheVersion
-
-    repositories {
-        mavenCentral()
-        // The Island's group registry exposes Rhea and other shared dependencies.
-        maven {
-            url =
-                uri(
-                    "https://gitlab.com/api/v4/groups/" +
-                        "$cartoucheGitLabGroupId/-/packages/maven",
-                )
-        }
-    }
 
     // The compiler may be newer than the supported API level. Keep every
     // published runtime on the compatibility version's standard library.
@@ -106,9 +80,7 @@ subprojects {
                 )
             }
         }
-    }
 
-    plugins.withId("org.jetbrains.kotlin.multiplatform") {
         tasks.withType<Test>().configureEach {
             if (name == "jvmTest") {
                 useJUnitPlatform()
@@ -125,8 +97,8 @@ subprojects {
 
     plugins.withId("com.gradleup.tapmoc") {
         extensions.configure<TapmocExtension> {
-            java(profiles.java)
-            kotlin(profiles.kotlin)
+            java(javaCompatibilityVersion)
+            kotlin(kotlinCompatibilityVersion)
             checkDependencies()
         }
     }
@@ -166,12 +138,6 @@ subprojects {
                 enableKotlinStdLibDocumentationLink.set(true)
                 enableJdkDocumentationLink.set(true)
             }
-        }
-    }
-
-    plugins.withId("org.jetbrains.kotlin.multiplatform") {
-        if (moduleProject.name in publishedModules) {
-            apply(plugin = "maven-publish")
         }
     }
 
@@ -369,18 +335,5 @@ allprojects {
                 }
             }
         }
-    }
-}
-
-class VersionProfile(
-    private val forJava: String,
-    private val forKotlin: String,
-) {
-    val java: Int by lazy {
-        run { extra[forJava] as String }.toInt()
-    }
-
-    val kotlin: String by lazy {
-        run { extra[forKotlin] as String }
     }
 }

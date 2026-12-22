@@ -327,7 +327,7 @@ class MordantRichPresentationTest {
         assertContains(rendered, "/tex/latex.ltx:5")
         assertContains(rendered, "  3 │ before two")
         assertContains(rendered, "  4 │ before one")
-        assertContains(rendered, "> 5 │ \\def\\foo{bar}")
+        assertContains(rendered, "▸ 5 │ \\def\\foo{bar}")
         assertContains(rendered, "  6 │ after one")
         assertContains(rendered, "  7 │ after two")
         assertContains(rendered, "  8 │ after three")
@@ -348,8 +348,81 @@ class MordantRichPresentationTest {
         val inspected =
             presentation(interactiveRecorder(), sourceContextReader = reader)
                 .renderResults(listOf(inspect), options(color = ColorPolicy.NEVER))
-        assertContains(inspected, "> 5 │ \\def\\foo{bar}")
+        assertContains(inspected, "▸ 5 │ \\def\\foo{bar}")
         assertContains(inspected, "  3 │ before two")
+    }
+
+    @Test
+    fun `source context uses the ASCII marker and border in ASCII mode`() {
+        val reader =
+            SourceContextReader { _, _ ->
+                SourceContext(
+                    before = listOf(SourceContextLine(4, "before")),
+                    after = listOf(SourceContextLine(6, "after")),
+                    ellipsisBefore = false,
+                    ellipsisAfter = false,
+                )
+            }
+        val result =
+            QueryResult.Source(
+                Query.Source(ControlSequence("foo")),
+                SourceExcerpt("\\def\\foo{bar}", SourceLocation("/tex/latex.ltx", 5)),
+            )
+        val rendered =
+            presentation(interactiveRecorder(), sourceContextReader = reader)
+                .renderResults(
+                    listOf(result),
+                    options(color = ColorPolicy.NEVER, unicode = UnicodePolicy.NEVER),
+                )
+
+        assertContains(rendered, "> 5 | \\def\\foo{bar}")
+        assertContains(rendered, "  4 | before")
+        assertContains(rendered, "  6 | after")
+        assertFalse(rendered.contains("▸"))
+        assertFalse(rendered.contains("│"))
+    }
+
+    @Test
+    fun `long source context lines preserve the gutter on continuation lines`() {
+        val longLine =
+            "\\everypar{\\@nodocument} %% To get an error if text appears before the \\document"
+        val reader =
+            SourceContextReader { location, excerpt ->
+                assertEquals(SourceLocation("/tex/latex.ltx", 9564), location)
+                assertEquals(longLine, excerpt)
+                SourceContext(
+                    before = listOf(SourceContextLine(9563, "\\cs_set_eq:NN \\endgraf \\para_end:")),
+                    after = listOf(SourceContextLine(9565, "\\msg_new:nnnn { hooks } { para-mode }")),
+                    ellipsisBefore = false,
+                    ellipsisAfter = false,
+                )
+            }
+        val excerpt = SourceExcerpt(longLine, SourceLocation("/tex/latex.ltx", 9564))
+        val inspect =
+            QueryResult.Inspect(
+                query = Query.Inspect(ControlSequence("par")),
+                meaning = FactResult.Success("meaning"),
+                value = FactResult.Success("value"),
+                origin = FactResult.Success(DefinitionOrigin("latex.ltx", "/tex/latex.ltx")),
+                source = FactResult.Success(excerpt),
+            )
+
+        val inspected =
+            presentation(interactiveRecorder(width = 100), sourceContextReader = reader)
+                .renderResults(listOf(inspect), options(color = ColorPolicy.NEVER))
+        val inspectLines = inspected.lines()
+        assertTrue(inspectLines.all { line -> TerminalText.visibleWidth(line) <= 100 }, "lines=$inspected")
+        assertTrue(inspectLines.any { line -> line.contains("▸ 9564 │ \\everypar") }, "lines=$inspected")
+        assertTrue(inspectLines.any { line -> line.contains("│ document") }, "lines=$inspected")
+
+        val source = QueryResult.Source(Query.Source(ControlSequence("par")), excerpt)
+        val standalone =
+            presentation(interactiveRecorder(width = 80), sourceContextReader = reader)
+                .renderResults(listOf(source), options(color = ColorPolicy.NEVER))
+        val sourceLines = standalone.lines()
+        assertTrue(sourceLines.all { line -> TerminalText.visibleWidth(line) <= 80 }, "lines=$standalone")
+        assertTrue(sourceLines.any { line -> line.contains("▸ 9564 │ \\everypar") }, "lines=$standalone")
+        assertTrue(sourceLines.any { line -> line.contains("│ the \\document") }, "lines=$standalone")
     }
 
     @Test
